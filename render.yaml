@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: acadnix
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+
+  - type: cron
+    name: acadnix-daily-challenge-generator
+    runtime: node
+    plan: free
+    region: oregon
+    schedule: "0 0 * * *"
+    buildCommand: ""
+    startCommand: node -e "const url = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000') + '/api/cron/daily-challenge'; const secret = process.env.CRON_SECRET || ''; fetch(url, { method: 'POST', headers: secret ? { Authorization: 'Bearer ' + secret } : {} }).then(r => r.json()).then(d => console.log('Cron executed:', d)).catch(console.error);"
+    envVars:
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
