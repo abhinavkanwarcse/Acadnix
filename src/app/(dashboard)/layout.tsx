@@ -4,7 +4,7 @@ import React, { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/context/auth-context";
-import { Sparkles, ShieldAlert, Lock, ArrowRight } from "lucide-react";
+import { Sparkles, Lock, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 export default function DashboardLayout({
