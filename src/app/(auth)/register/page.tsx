@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles, ArrowRight, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { Sparkles, ArrowRight, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 
 export default function RegisterPage() {
@@ -23,6 +23,7 @@ export default function RegisterPage() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -35,6 +36,7 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setConfirmationSent(false);
 
     if (formData.password.length < 6) {
       setError("Password must be at least 6 characters long.");
@@ -48,19 +50,28 @@ export default function RegisterPage() {
 
     setLoading(true);
 
-    const res = await signUp(formData.email, formData.password, {
-      full_name: formData.fullName,
-      college: formData.college,
-      degree: formData.degree,
-      branch: formData.branch,
-      semester: Number(formData.semester),
-    });
+    try {
+      const res = await signUp(formData.email, formData.password, {
+        full_name: formData.fullName,
+        college: formData.college,
+        degree: formData.degree,
+        branch: formData.branch,
+        semester: Number(formData.semester),
+      });
 
-    if (res?.error) {
-      setError(res.error);
+      if (res?.error) {
+        setError(res.error);
+        setLoading(false);
+      } else if (res?.requiresConfirmation) {
+        setConfirmationSent(true);
+        setLoading(false);
+      } else {
+        router.refresh();
+        router.push("/dashboard");
+      }
+    } catch {
+      setError("Account creation failed. Please try again.");
       setLoading(false);
-    } else {
-      router.push("/dashboard");
     }
   };
 
@@ -86,6 +97,22 @@ export default function RegisterPage() {
           <div className="mb-4 p-3 rounded-xl bg-destructive/10 text-destructive text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {confirmationSent && (
+          <div className="mb-4 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" />
+            <div className="space-y-1">
+              <p className="font-bold">Account Created — Email Verification Required</p>
+              <p>
+                We&apos;ve sent a confirmation link to <strong>{formData.email}</strong>. Please verify your email address, then{" "}
+                <Link href="/login" className="underline font-bold">
+                  sign in here
+                </Link>
+                .
+              </p>
+            </div>
           </div>
         )}
 
