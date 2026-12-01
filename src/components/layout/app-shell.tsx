@@ -6,7 +6,7 @@ import { TopNavbar } from "./top-navbar";
 import { MobileNav } from "./mobile-nav";
 import { useAuth } from "@/context/auth-context";
 import Link from "next/link";
-import { AlertCircle, Key } from "lucide-react";
+import { Key } from "lucide-react";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
