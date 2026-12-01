@@ -7,13 +7,11 @@ import {
   Menu,
   Sun,
   Moon,
-  Search,
   Trophy,
   LogOut,
   User,
   ShieldCheck,
   CheckCircle2,
-  Bell,
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
