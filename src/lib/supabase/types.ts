@@ -284,6 +284,14 @@ export interface PlacementChecklistItem {
   is_completed: boolean;
 }
 
+export type PortfolioProject = {
+  title: string;
+  description: string;
+  technologies: string[];
+  live_url?: string;
+  github_url?: string;
+};
+
 export interface Portfolio {
   id: string;
   user_id: string;
@@ -300,13 +308,7 @@ export interface Portfolio {
     score: string;
   }>;
   skills: Array<{ category: string; items: string[] }>;
-  projects: Array<{
-    title: string;
-    description: string;
-    technologies: string[];
-    live_url?: string;
-    github_url?: string;
-  }>;
+  projects: PortfolioProject[];
   achievements: Array<{
     title: string;
     date: string;
@@ -331,4 +333,40 @@ export interface Feedback {
   status: "new" | "reviewed" | "resolved";
   admin_notes?: string;
   created_at: string;
+}
+
+export interface LeetCodeStatsData {
+  profile: {
+    username: string;
+    realName: string;
+    avatar: string | null;
+    ranking: number | null;
+    reputation: number;
+    streak: number;
+    totalActiveDays: number;
+  };
+  stats: {
+    totalSolved: number;
+    easySolved: number;
+    mediumSolved: number;
+    hardSolved: number;
+  };
+  contest: {
+    attendedContestsCount: number;
+    rating: number;
+    globalRanking: number;
+    topPercentage: number;
+  } | null;
+  topTags: Array<{
+    tagName: string;
+    problemsSolved: number;
+  }>;
+  recentSubmissions: Array<{
+    id: string;
+    title: string;
+    titleSlug: string;
+    url: string;
+    timestamp: string;
+  }>;
+  syncedAt: string;
 }
