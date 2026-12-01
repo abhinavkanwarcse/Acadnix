@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Bot,
   Send,
@@ -8,14 +9,17 @@ import {
   BookOpen,
   Copy,
   Check,
-  RotateCcw,
   Layers,
   FileText,
-  HelpCircle,
   AlertCircle,
   Lightbulb,
+  Paperclip,
+  X,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
+import { DataStore } from "@/lib/data-store";
 import { cn } from "@/lib/utils";
 
 interface ChatMessage {
@@ -32,14 +36,48 @@ interface ChatMessage {
   failoverOccurred?: boolean;
 }
 
-export default function AiAssistantPage() {
-  const { profile } = useAuth();
+let messageIdCounter = 0;
+function createMessageId(prefix: string): string {
+  messageIdCounter += 1;
+  return `${prefix}-${messageIdCounter}`;
+}
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "msg-welcome",
-      role: "assistant",
-      content: `👋 Hello ${profile?.full_name?.split(" ")[0] || "Scholar"}! I am your **Acadnix AI Study Assistant**, powered by **Google Gemini** with intelligent automatic failover.
+export default function AiAssistantPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-[calc(100vh-8rem)] flex items-center justify-center">
+          <Sparkles className="w-8 h-8 text-indigo-600 animate-pulse" />
+        </div>
+      }
+    >
+      <AiAssistantContent />
+    </Suspense>
+  );
+}
+
+function AiAssistantContent() {
+  const { profile } = useAuth();
+  const searchParams = useSearchParams();
+  const initialSubject = searchParams.get("subject") || "Computer Science & Engineering";
+
+  const [subject, setSubject] = useState<string>(initialSubject);
+  const [availableSubjects] = useState<string[]>(() => {
+    const courseNames = DataStore.getCourses().map((c) => c.name);
+    return Array.from(
+      new Set([
+        "Computer Science & Engineering",
+        "GATE CSE",
+        "DSA & Competitive Programming",
+        ...courseNames,
+      ])
+    );
+  });
+
+  const welcomeMessage: ChatMessage = {
+    id: "msg-welcome",
+    role: "assistant",
+    content: `👋 Hello ${profile?.full_name?.split(" ")[0] || "Scholar"}! I am your **Acadnix AI Study Assistant**, powered by **Google Gemini** with intelligent automatic failover.
 
 I can help you:
 - **Deconstruct complex engineering concepts** (Operating Systems, DBMS, DSA, Networks)
@@ -48,15 +86,57 @@ I can help you:
 - **Answer specific syllabus doubts** at your preferred difficulty level
 
 What topic would you like to explore today?`,
-      timestamp: "Just now",
-    },
-  ]);
+    timestamp: "Just now",
+  };
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    if (typeof window === "undefined") return [welcomeMessage];
+    try {
+      const saved = localStorage.getItem("acadnix_ai_chat_history");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [welcomeMessage];
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem("acadnix_ai_chat_history", JSON.stringify(messages.slice(-40)));
+    } catch {
+      // ignore storage errors
+    }
+  }, [messages]);
+
+  const handleClearChat = () => {
+    setMessages([welcomeMessage]);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("acadnix_ai_chat_history");
+    }
+  };
+
+  const handleUploadContextFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setDocumentContext(reader.result.slice(0, 3000));
+      }
+    };
+    reader.readAsText(file);
+  };
 
   const [inputMessage, setInputMessage] = useState("");
-  const [subject, setSubject] = useState("Computer Science & Engineering");
   const [difficulty, setDifficulty] = useState<"beginner" | "intermediate" | "advanced">("intermediate");
   const [mode, setMode] = useState<"explain" | "revision_notes" | "flashcards" | "summarize">("explain");
   const [model, setModel] = useState<string>("auto");
+  const [documentContext, setDocumentContext] = useState<string>("");
+  const [showContextBox, setShowContextBox] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -71,11 +151,15 @@ What topic would you like to explore today?`,
     const text = textToSend || inputMessage;
     if (!text.trim() || loading) return;
 
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const userMsgId = createMessageId("user");
+
     const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       role: "user",
       content: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      timestamp: timeStr,
     };
 
     setMessages((prev) => [...prev, userMsg]);
@@ -92,13 +176,15 @@ What topic would you like to explore today?`,
           difficulty,
           mode,
           model,
+          documentContext: documentContext.trim() || undefined,
         }),
       });
 
       const data = await response.json();
+      const aiMsgId = createMessageId("ai");
 
       const aiMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
+        id: aiMsgId,
         role: "assistant",
         content: data.reply || "Sorry, I could not generate a response.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -112,9 +198,10 @@ What topic would you like to explore today?`,
       };
 
       setMessages((prev) => [...prev, aiMsg]);
-    } catch (err) {
+    } catch {
+      const errMsgId = createMessageId("err");
       const errorMsg: ChatMessage = {
-        id: `err-${Date.now()}`,
+        id: errMsgId,
         role: "assistant",
         content: "⚠️ An error occurred while contacting the AI engine. Please check your network connection and try again.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -149,14 +236,31 @@ What topic would you like to explore today?`,
           </p>
         </div>
 
-        {/* Model & Difficulty Selectors */}
+        {/* Subject, Model & Difficulty Selectors */}
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {/* Subject Selector */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-muted-foreground">Subject:</span>
+            <select
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border bg-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 max-w-[180px]"
+              style={{ borderColor: "var(--border)" }}
+            >
+              {availableSubjects.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Model Selector */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-semibold text-muted-foreground">Model:</span>
             <select
               value={model}
-              onChange={(e) => setModel(e.target.value as any)}
+              onChange={(e) => setModel(e.target.value)}
               className="px-2.5 py-1.5 rounded-xl border bg-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               style={{ borderColor: "var(--border)" }}
             >
@@ -172,7 +276,7 @@ What topic would you like to explore today?`,
             <span className="text-xs font-semibold text-muted-foreground">Depth:</span>
             <select
               value={difficulty}
-              onChange={(e) => setDifficulty(e.target.value as any)}
+              onChange={(e) => setDifficulty(e.target.value as "beginner" | "intermediate" | "advanced")}
               className="px-2.5 py-1.5 rounded-xl border bg-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               style={{ borderColor: "var(--border)" }}
             >
@@ -184,33 +288,111 @@ What topic would you like to explore today?`,
         </div>
       </div>
 
-      {/* Mode Buttons */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-        {[
-          { id: "explain", label: "Concept Explanation", icon: Lightbulb },
-          { id: "revision_notes", label: "Quick Revision Notes", icon: FileText },
-          { id: "flashcards", label: "Flashcards Generator", icon: Layers },
-          { id: "summarize", label: "Executive Summary", icon: BookOpen },
-        ].map((m) => {
-          const Icon = m.icon;
-          const isSelected = mode === m.id;
-          return (
+      {/* Mode Buttons & Attach Context */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          {[
+            { id: "explain", label: "Concept Explanation", icon: Lightbulb },
+            { id: "revision_notes", label: "Quick Revision Notes", icon: FileText },
+            { id: "flashcards", label: "Flashcards Generator", icon: Layers },
+            { id: "summarize", label: "Executive Summary", icon: BookOpen },
+          ].map((m) => {
+            const Icon = m.icon;
+            const isSelected = mode === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setMode(m.id as "explain" | "revision_notes" | "flashcards" | "summarize")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer",
+                  isSelected
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
+                    : "bg-secondary text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {messages.length > 1 && (
             <button
-              key={m.id}
-              onClick={() => setMode(m.id as any)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0",
-                isSelected
-                  ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                  : "bg-secondary text-muted-foreground hover:text-foreground"
-              )}
+              type="button"
+              onClick={handleClearChat}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 border bg-background border-border text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+              title="Clear saved chat history"
             >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{m.label}</span>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Clear Chat</span>
             </button>
-          );
-        })}
+          )}
+          <button
+            onClick={() => setShowContextBox(!showContextBox)}
+            className={cn(
+              "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors shrink-0 cursor-pointer",
+              documentContext.trim()
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                : showContextBox
+                ? "bg-secondary border-border text-foreground"
+                : "bg-background border-border text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Paperclip className="w-3.5 h-3.5" />
+            <span>
+              {documentContext.trim()
+                ? `Notes Attached (${documentContext.trim().length} chars)`
+                : "Attach Study Notes"}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {/* Collapsible Study Material Context Drawer */}
+      {showContextBox && (
+        <div className="p-3.5 rounded-2xl bg-card border shadow-sm space-y-2" style={{ borderColor: "var(--border)" }}>
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="text-xs font-bold text-foreground">
+              Ground AI in Your Lecture Notes / Syllabus Text (Optional)
+            </span>
+            <div className="flex items-center gap-2">
+              <label className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-secondary/80 text-foreground text-[11px] font-semibold flex items-center gap-1 cursor-pointer">
+                <Upload className="w-3 h-3" /> Load .txt / .md
+                <input
+                  type="file"
+                  accept=".txt,.md,.csv,.json"
+                  onChange={handleUploadContextFile}
+                  className="hidden"
+                />
+              </label>
+              {documentContext && (
+                <button
+                  onClick={() => setDocumentContext("")}
+                  className="text-[11px] font-semibold text-destructive hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                onClick={() => setShowContextBox(false)}
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <textarea
+            rows={3}
+            value={documentContext}
+            onChange={(e) => setDocumentContext(e.target.value)}
+            placeholder="Paste textbook excerpts, lecture slides, or problem statements here. Acadnix AI will ground its explanations and summaries directly in this material..."
+            className="w-full p-2.5 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            style={{ borderColor: "var(--border)" }}
+          />
+        </div>
+      )}
 
       {/* Messages Scroll Area */}
       <div className="flex-1 overflow-y-auto space-y-4 pr-1">
