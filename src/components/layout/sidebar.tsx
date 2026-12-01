@@ -22,10 +22,10 @@ import {
   ShieldAlert,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { cn } from "@/lib/utils";
+import { AcadnixLogo } from "@/components/brand/acadnix-logo";
 
 interface NavItem {
   name: string;
@@ -103,9 +103,7 @@ export function Sidebar() {
       {/* Brand Header */}
       <div className="flex items-center justify-between h-16 px-4 border-b" style={{ borderColor: "var(--border)" }}>
         <Link href="/dashboard" className="flex items-center gap-3 overflow-hidden">
-          <div className="w-9 h-9 rounded-xl gradient-brand flex items-center justify-center text-white shadow-md shadow-indigo-500/20 shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
+          <AcadnixLogo size="md" />
           {!collapsed && (
             <div className="flex flex-col">
               <span className="font-bold text-lg tracking-tight bg-gradient-to-r from-indigo-500 to-purple-600 bg-clip-text text-transparent">
