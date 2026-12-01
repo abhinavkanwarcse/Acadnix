@@ -114,8 +114,6 @@ export async function generateQuizQuestions(
     !apiKey?.includes("placeholder-gemini-key") &&
     apiKey !== "";
 
-  const modelToUse = requestedModel || process.env.GEMINI_MODEL || "gemini-3.8-flash";
-
   if (isApiKeyReal && apiKey) {
     const prompt = `You are an expert university engineering professor creating an academic multiple-choice quiz.
 Generate exactly ${count} distinct multiple-choice questions for undergraduate students.
@@ -202,7 +200,7 @@ JSON Structure:
     }
 
     // All models failed or quota exhausted -> verified curriculum bank fallback
-    const fallback = getCurriculumFallback(topic, count, difficulty);
+    const fallback = getCurriculumFallback(topic, count);
     return {
       topic,
       subject,
@@ -220,7 +218,7 @@ JSON Structure:
   }
 
   // Safe Fallback: High-quality curated curriculum questions for Demo / Offline Mode
-  const fallback = getCurriculumFallback(topic, count, difficulty);
+  const fallback = getCurriculumFallback(topic, count);
   return {
     topic,
     subject,
@@ -242,8 +240,7 @@ JSON Structure:
  */
 function getCurriculumFallback(
   topic: string,
-  count: number,
-  difficulty: string
+  count: number
 ): QuizQuestion[] {
   const normalizedTopic = topic.toLowerCase();
 
