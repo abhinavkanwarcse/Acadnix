@@ -15,10 +15,14 @@ export async function GET(req: NextRequest) {
       questions: challenge.questions,
       created_at: challenge.created_at,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorObj = error as { digest?: string; message?: string };
+    if (errorObj?.digest?.startsWith?.("NEXT_")) {
+      throw error;
+    }
     console.error("Today challenge route error:", error);
     return NextResponse.json(
-      { error: "Failed to fetch today's daily challenge", message: error.message },
+      { error: "Failed to fetch today's daily challenge", message: error instanceof Error ? error.message : "Unknown error" },
       { status: 500 }
     );
   }
