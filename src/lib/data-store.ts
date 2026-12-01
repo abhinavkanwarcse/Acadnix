@@ -18,6 +18,7 @@ import {
   QuizAttempt,
   GameAttempt,
   Feedback,
+  LeetCodeStatsData,
 } from "./supabase/types";
 import {
   initialProfile,
@@ -34,6 +35,7 @@ import {
   initialPlacementChecklists,
   initialPortfolio,
 } from "./mock-data";
+import { createClient, isSupabaseConfigured } from "./supabase/client";
 
 function getStorageItem<T>(key: string, defaultValue: T): T {
   if (typeof window === "undefined") return defaultValue;
@@ -54,13 +56,75 @@ function setStorageItem<T>(key: string, value: T): void {
   }
 }
 
+// Non-blocking background sync helper for authenticated Supabase sessions
+async function syncRemote<T extends Record<string, unknown>>(
+  table: string,
+  record: T,
+  action: "upsert" | "delete" = "upsert"
+) {
+  if (typeof window === "undefined" || !isSupabaseConfigured()) return;
+  try {
+    const supabase = createClient();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+
+    if (action === "delete") {
+      const id = record.id as string | undefined;
+      if (id) {
+        await supabase.from(table).delete().eq("id", id);
+      }
+    } else {
+      await supabase.from(table).upsert({
+        ...record,
+        user_id: session.user.id,
+      });
+    }
+  } catch (err) {
+    console.warn(`[DataStore] Async sync to ${table} deferred:`, err);
+  }
+}
+
 export const DataStore = {
+  // Remote Hydration for Signed-in Users
+  syncWithRemote: async (userId: string) => {
+    if (typeof window === "undefined" || !isSupabaseConfigured()) return;
+    try {
+      const supabase = createClient();
+      const [coursesRes, tasksRes, dsaRes, gateRes, portfolioRes] = await Promise.all([
+        supabase.from("courses").select("*").eq("user_id", userId),
+        supabase.from("tasks").select("*").eq("user_id", userId),
+        supabase.from("dsa_problems").select("*").eq("user_id", userId),
+        supabase.from("gate_topics").select("*").eq("user_id", userId),
+        supabase.from("portfolios").select("*").eq("user_id", userId).maybeSingle(),
+      ]);
+
+      if (coursesRes.data && coursesRes.data.length > 0) {
+        setStorageItem("courses", coursesRes.data);
+      }
+      if (tasksRes.data && tasksRes.data.length > 0) {
+        setStorageItem("tasks", tasksRes.data);
+      }
+      if (dsaRes.data && dsaRes.data.length > 0) {
+        setStorageItem("dsa_problems", dsaRes.data);
+      }
+      if (gateRes.data && gateRes.data.length > 0) {
+        setStorageItem("gate_topics", gateRes.data);
+      }
+      if (portfolioRes.data) {
+        setStorageItem("portfolio", portfolioRes.data);
+      }
+    } catch (err) {
+      console.warn("[DataStore] Hydration from Supabase deferred:", err);
+    }
+  },
+
   // Profiles
   getProfile: (): Profile => getStorageItem<Profile>("profile", initialProfile),
   updateProfile: (updated: Partial<Profile>): Profile => {
     const current = DataStore.getProfile();
     const newProfile = { ...current, ...updated, updated_at: new Date().toISOString() };
     setStorageItem("profile", newProfile);
+    void syncRemote("profiles", newProfile as unknown as Record<string, unknown>);
     return newProfile;
   },
 
@@ -68,15 +132,18 @@ export const DataStore = {
   getCourses: (): Course[] => getStorageItem<Course[]>("courses", initialCourses),
   saveCourse: (course: Omit<Course, "id" | "user_id" | "created_at"> & { id?: string }): Course => {
     const courses = DataStore.getCourses();
+    let saved: Course;
     if (course.id) {
       const idx = courses.findIndex((c) => c.id === course.id);
       if (idx !== -1) {
         courses[idx] = { ...courses[idx], ...course };
+        saved = courses[idx];
         setStorageItem("courses", courses);
-        return courses[idx];
+        void syncRemote("courses", saved as unknown as Record<string, unknown>);
+        return saved;
       }
     }
-    const newCourse: Course = {
+    saved = {
       id: `course-${Date.now()}`,
       user_id: "demo-user-1",
       name: course.name,
@@ -86,15 +153,17 @@ export const DataStore = {
       color_tag: course.color_tag || "#4f46e5",
       created_at: new Date().toISOString(),
     };
-    courses.push(newCourse);
+    courses.push(saved);
     setStorageItem("courses", courses);
-    return newCourse;
+    void syncRemote("courses", saved as unknown as Record<string, unknown>);
+    return saved;
   },
   deleteCourse: (id: string): void => {
     const courses = DataStore.getCourses().filter((c) => c.id !== id);
     setStorageItem("courses", courses);
     const topics = DataStore.getTopics().filter((t) => t.course_id !== id);
     setStorageItem("topics", topics);
+    void syncRemote("courses", { id }, "delete");
   },
 
   // Topics
@@ -104,15 +173,18 @@ export const DataStore = {
   },
   saveTopic: (topic: Omit<SyllabusTopic, "id" | "user_id" | "updated_at"> & { id?: string }): SyllabusTopic => {
     const topics = DataStore.getTopics();
+    let saved: SyllabusTopic;
     if (topic.id) {
       const idx = topics.findIndex((t) => t.id === topic.id);
       if (idx !== -1) {
         topics[idx] = { ...topics[idx], ...topic, updated_at: new Date().toISOString() };
+        saved = topics[idx];
         setStorageItem("topics", topics);
-        return topics[idx];
+        void syncRemote("syllabus_topics", saved as unknown as Record<string, unknown>);
+        return saved;
       }
     }
-    const newTopic: SyllabusTopic = {
+    saved = {
       id: `topic-${Date.now()}`,
       user_id: "demo-user-1",
       course_id: topic.course_id,
@@ -124,19 +196,22 @@ export const DataStore = {
       notes: topic.notes || null,
       updated_at: new Date().toISOString(),
     };
-    topics.push(newTopic);
+    topics.push(saved);
     setStorageItem("topics", topics);
-    return newTopic;
+    void syncRemote("syllabus_topics", saved as unknown as Record<string, unknown>);
+    return saved;
   },
   deleteTopic: (id: string): void => {
     const topics = DataStore.getTopics().filter((t) => t.id !== id);
     setStorageItem("topics", topics);
+    void syncRemote("syllabus_topics", { id }, "delete");
   },
 
   // Tasks
   getTasks: (): Task[] => getStorageItem<Task[]>("tasks", initialTasks),
   saveTask: (task: Omit<Task, "id" | "user_id" | "created_at"> & { id?: string }): Task => {
     const tasks = DataStore.getTasks();
+    let saved: Task;
     if (task.id) {
       const idx = tasks.findIndex((t) => t.id === task.id);
       if (idx !== -1) {
@@ -145,11 +220,13 @@ export const DataStore = {
           ...task,
           completed_at: task.is_completed ? new Date().toISOString() : null,
         };
+        saved = tasks[idx];
         setStorageItem("tasks", tasks);
-        return tasks[idx];
+        void syncRemote("tasks", saved as unknown as Record<string, unknown>);
+        return saved;
       }
     }
-    const newTask: Task = {
+    saved = {
       id: `task-${Date.now()}`,
       user_id: "demo-user-1",
       course_id: task.course_id || null,
@@ -162,9 +239,10 @@ export const DataStore = {
       completed_at: null,
       created_at: new Date().toISOString(),
     };
-    tasks.unshift(newTask);
+    tasks.unshift(saved);
     setStorageItem("tasks", tasks);
-    return newTask;
+    void syncRemote("tasks", saved as unknown as Record<string, unknown>);
+    return saved;
   },
   toggleTask: (id: string): void => {
     const tasks = DataStore.getTasks();
@@ -173,11 +251,13 @@ export const DataStore = {
       tasks[idx].is_completed = !tasks[idx].is_completed;
       tasks[idx].completed_at = tasks[idx].is_completed ? new Date().toISOString() : null;
       setStorageItem("tasks", tasks);
+      void syncRemote("tasks", tasks[idx] as unknown as Record<string, unknown>);
     }
   },
   deleteTask: (id: string): void => {
     const tasks = DataStore.getTasks().filter((t) => t.id !== id);
     setStorageItem("tasks", tasks);
+    void syncRemote("tasks", { id }, "delete");
   },
 
   // Study Sessions
@@ -224,8 +304,24 @@ export const DataStore = {
     return newItem;
   },
 
+  deleteRevisionItem: (id: string): void => {
+    const items = DataStore.getRevisionItems().filter((r) => r.id !== id);
+    setStorageItem("revision_items", items);
+  },
+
   // Resources
-  getResources: (): StudyResource[] => getStorageItem<StudyResource[]>("resources", initialResources),
+  getResources: (): StudyResource[] => {
+    const current = getStorageItem<StudyResource[]>("resources", initialResources);
+    if (typeof window !== "undefined" && !localStorage.getItem("acadnix_resources_curated_v2")) {
+      const existingIds = new Set(current.map((r) => r.id));
+      const additions = initialResources.filter((r) => !existingIds.has(r.id));
+      const merged = [...current, ...additions];
+      setStorageItem("resources", merged);
+      localStorage.setItem("acadnix_resources_curated_v2", "true");
+      return merged;
+    }
+    return current;
+  },
   saveResource: (resource: Omit<StudyResource, "id" | "user_id" | "created_at"> & { id?: string }): StudyResource => {
     const resources = DataStore.getResources();
     if (resource.id) {
@@ -268,11 +364,21 @@ export const DataStore = {
     setStorageItem("resources", resources);
   },
 
-  // Daily Challenge & Official Attempts
+  // Daily Challenge & Official Attempts (Resets daily at local midnight)
   getDailyChallenge: (): DailyChallenge => getStorageItem<DailyChallenge>("daily_challenge", initialDailyChallenge),
   getDailyChallengeAttempt: (challengeId: string): DailyChallengeAttempt | null => {
     const attempts = getStorageItem<DailyChallengeAttempt[]>("daily_challenge_attempts", []);
-    return attempts.find((a) => a.challenge_id === challengeId) || null;
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const exact = attempts.find((a) => a.challenge_id === challengeId);
+    if (exact) return exact;
+    return (
+      attempts.find((a) => {
+        const d = new Date(a.submitted_at);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        return key === todayStr;
+      }) || null
+    );
   },
   submitDailyChallenge: (attempt: Omit<DailyChallengeAttempt, "id" | "submitted_at">): DailyChallengeAttempt => {
     const attempts = getStorageItem<DailyChallengeAttempt[]>("daily_challenge_attempts", []);
@@ -289,52 +395,17 @@ export const DataStore = {
     setStorageItem("daily_challenge_attempts", attempts);
     return newAttempt;
   },
-  getAllDailyChallengeAttempts: (): DailyChallengeAttempt[] => {
+  getAllDailyChallengeAttempts: (challengeId?: string): DailyChallengeAttempt[] => {
     const myAttempts = getStorageItem<DailyChallengeAttempt[]>("daily_challenge_attempts", []);
-    // Include some mock competitive peer participants for a vibrant, realistic leaderboard
-    const mockPeers: DailyChallengeAttempt[] = [
-      {
-        id: "peer-1",
-        challenge_id: "daily-challenge-today",
-        user_id: "peer-u1",
-        user_name: "Priya Nair",
-        score: 30,
-        correct_count: 3,
-        time_taken_seconds: 42,
-        submitted_at: new Date(Date.now() - 3600000 * 3).toISOString(),
-      },
-      {
-        id: "peer-2",
-        challenge_id: "daily-challenge-today",
-        user_id: "peer-u2",
-        user_name: "Rahul Verma",
-        score: 30,
-        correct_count: 3,
-        time_taken_seconds: 58,
-        submitted_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-      },
-      {
-        id: "peer-3",
-        challenge_id: "daily-challenge-today",
-        user_id: "peer-u3",
-        user_name: "Sneha Reddy",
-        score: 20,
-        correct_count: 2,
-        time_taken_seconds: 35,
-        submitted_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-      },
-      {
-        id: "peer-4",
-        challenge_id: "daily-challenge-today",
-        user_id: "peer-u4",
-        user_name: "Aman Gupta",
-        score: 20,
-        correct_count: 2,
-        time_taken_seconds: 49,
-        submitted_at: new Date(Date.now() - 3600000 * 1).toISOString(),
-      },
-    ];
-    return [...myAttempts, ...mockPeers];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+    return myAttempts.filter((a) => {
+      if (challengeId && a.challenge_id === challengeId) return true;
+      const d = new Date(a.submitted_at);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return key === todayStr;
+    });
   },
 
   // Game Attempts (Fastest Finger First & Quiz Challenge)
@@ -355,8 +426,62 @@ export const DataStore = {
     return newAttempt;
   },
 
+  // Quiz Attempts
+  getQuizAttempts: (): QuizAttempt[] => {
+    return getStorageItem<QuizAttempt[]>("quiz_attempts", [
+      {
+        id: "quiz-att-1",
+        user_id: "demo-user-1",
+        quiz_id: "quiz-sample-1",
+        quiz_title: "Data Structures: AVL Trees",
+        score: 4,
+        total_questions: 5,
+        time_taken_seconds: 120,
+        answers: {},
+        completed_at: new Date(Date.now() - 3600000 * 4).toISOString(),
+      },
+      {
+        id: "quiz-att-2",
+        user_id: "demo-user-1",
+        quiz_id: "quiz-sample-2",
+        quiz_title: "DBMS: Normalization & 3NF",
+        score: 3,
+        total_questions: 5,
+        time_taken_seconds: 150,
+        answers: {},
+        completed_at: new Date(Date.now() - 3600000 * 24).toISOString(),
+      },
+    ]);
+  },
+  saveQuizAttempt: (attempt: Omit<QuizAttempt, "id" | "user_id" | "completed_at"> & { user_id?: string }): QuizAttempt => {
+    const attempts = DataStore.getQuizAttempts();
+    const newAttempt: QuizAttempt = {
+      ...attempt,
+      id: `quiz-att-${Date.now()}`,
+      user_id: attempt.user_id || "demo-user-1",
+      completed_at: new Date().toISOString(),
+    };
+    attempts.unshift(newAttempt);
+    setStorageItem("quiz_attempts", attempts);
+    return newAttempt;
+  },
+
   // DSA Problems
-  getDsaProblems: (): DsaProblem[] => getStorageItem<DsaProblem[]>("dsa_problems", initialDsaProblems),
+  getDsaProblems: (): DsaProblem[] => {
+    const current = getStorageItem<DsaProblem[]>("dsa_problems", initialDsaProblems);
+    if (typeof window !== "undefined" && !localStorage.getItem("acadnix_dsa_curated_v2")) {
+      const existingIds = new Set(current.map((p) => p.id));
+      const existingUrls = new Set(current.map((p) => p.problem_url.replace(/\/+$/, "")));
+      const additions = initialDsaProblems.filter(
+        (p) => !existingIds.has(p.id) && !existingUrls.has(p.problem_url.replace(/\/+$/, ""))
+      );
+      const merged = [...current, ...additions];
+      setStorageItem("dsa_problems", merged);
+      localStorage.setItem("acadnix_dsa_curated_v2", "true");
+      return merged;
+    }
+    return current;
+  },
   saveDsaProblem: (problem: Omit<DsaProblem, "id" | "user_id" | "created_at" | "solved_at"> & { id?: string; solved_at?: string | null }): DsaProblem => {
     const problems = DataStore.getDsaProblems();
     if (problem.id) {
@@ -483,6 +608,11 @@ export const DataStore = {
     return newItem;
   },
 
+  deletePlacementChecklist: (id: string): void => {
+    const items = DataStore.getPlacementChecklists().filter((i) => i.id !== id);
+    setStorageItem("placement_checklists", items);
+  },
+
   // Portfolio
   getPortfolio: (): Portfolio => getStorageItem<Portfolio>("portfolio", initialPortfolio),
   updatePortfolio: (updated: Partial<Portfolio>): Portfolio => {
@@ -538,6 +668,17 @@ export const DataStore = {
       feedbacks[idx].status = status;
       if (admin_notes !== undefined) feedbacks[idx].admin_notes = admin_notes;
       setStorageItem("feedback", feedbacks);
+    }
+  },
+
+  // LeetCode Connected Profile & Stat Analyzer Cache
+  getLeetCodeStats: (): LeetCodeStatsData | null => getStorageItem<LeetCodeStatsData | null>("leetcode_stats", null),
+  saveLeetCodeStats: (data: LeetCodeStatsData): void => {
+    setStorageItem("leetcode_stats", data);
+  },
+  clearLeetCodeStats: (): void => {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("acadnix_leetcode_stats");
     }
   },
 };
