@@ -3,9 +3,9 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AcadnixLogo } from "@/components/brand/acadnix-logo";
 import {
   X,
-  Sparkles,
   LayoutDashboard,
   GraduationCap,
   FolderOpen,
@@ -71,9 +71,7 @@ export function MobileNav({ isOpen, onClose }: MobileNavProps) {
       <div className="relative w-4/5 max-w-xs bg-card h-full shadow-2xl flex flex-col z-50 overflow-y-auto">
         <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: "var(--border)" }}>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl gradient-brand flex items-center justify-center text-white">
-              <Sparkles className="w-4 h-4" />
-            </div>
+            <AcadnixLogo size="sm" />
             <span className="font-bold text-lg bg-gradient-to-r from-indigo-500 to-purple-600 bg-clip-text text-transparent">
               Acadnix
             </span>
