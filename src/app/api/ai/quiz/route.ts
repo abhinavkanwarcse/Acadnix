@@ -16,10 +16,10 @@ export async function POST(req: NextRequest) {
     const result = await generateQuizQuestions(parsed.data);
 
     return NextResponse.json(result);
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Quiz API Error:", error);
     return NextResponse.json(
-      { error: "Failed to generate quiz questions", message: error.message },
+      { error: "Failed to generate quiz questions", message: error instanceof Error ? error.message : "Unknown error" },
       { status: 500 }
     );
   }
