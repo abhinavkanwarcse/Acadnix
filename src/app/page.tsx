@@ -11,20 +11,13 @@ import {
   Trophy,
   Target,
   Code2,
-  Briefcase,
-  Zap,
-  CheckCircle2,
   Shield,
   Layers,
   LogIn,
   UserPlus,
   Sun,
   Moon,
-  Star,
-  BookOpen,
-  BrainCircuit,
   Award,
-  ChevronRight,
   Check,
   ExternalLink,
   Heart,
@@ -34,11 +27,16 @@ import {
 } from "lucide-react";
 import { useTheme } from "@/context/theme-context";
 import { useAuth } from "@/context/auth-context";
+import { AcadnixLogo } from "@/components/brand/acadnix-logo";
+import { Hero3DBackground } from "@/components/landing/hero-3d-background";
+import { Acadnix3DStage } from "@/components/landing/acadnix-3d-stage";
+
+type TabType = "academics" | "ai" | "games" | "career" | "portfolio";
 
 export default function LandingPage() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<"academics" | "ai" | "games" | "career" | "portfolio">("academics");
+  const [activeTab, setActiveTab] = useState<TabType>("academics");
 
   const coreModules = [
     {
@@ -123,17 +121,9 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col relative selection:bg-indigo-500/20 selection:text-indigo-500 overflow-x-hidden">
       {/* =========================================================================
-          BACKGROUND: High-Impact Futuristic Glows, Radial Mask & Grid Pattern
+          BACKGROUND: Interactive 3D Perspective Grid, Neon Orbs & 3D Acadnix Logo
          ========================================================================= */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        {/* Subtle grid pattern */}
-        <div className="absolute inset-0 bg-grid-pattern radial-mask opacity-70" />
-
-        {/* Ambient Glowing Orbs */}
-        <div className="absolute -top-40 -left-40 w-96 sm:w-[600px] h-96 sm:h-[600px] bg-gradient-to-br from-indigo-500/25 via-purple-600/15 to-transparent rounded-full blur-[120px] animate-float-slow" />
-        <div className="absolute top-1/4 -right-40 w-80 sm:w-[500px] h-80 sm:h-[500px] bg-gradient-to-bl from-blue-500/20 via-cyan-400/15 to-transparent rounded-full blur-[100px] animate-float-reverse" />
-        <div className="absolute bottom-10 left-1/3 w-80 sm:w-[550px] h-80 sm:h-[550px] bg-gradient-to-tr from-purple-500/15 via-rose-500/10 to-transparent rounded-full blur-[130px] animate-pulse-glow" />
-      </div>
+      <Hero3DBackground />
 
       {/* =========================================================================
           STICKY TOP NAVIGATION HEADER
@@ -143,9 +133,7 @@ export default function LandingPage() {
           {/* Brand Logo & Creator Attribution */}
           <div className="flex items-center gap-3">
             <Link href="/" className="flex items-center gap-3 group">
-              <div className="w-10 h-10 rounded-2xl gradient-brand flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 group-hover:scale-105 transition-transform">
-                <Sparkles className="w-5 h-5 animate-pulse" />
-              </div>
+              <AcadnixLogo size="lg" className="group-hover:scale-105 transition-transform" />
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
                   <span className="font-extrabold text-xl tracking-tight bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500 bg-clip-text text-transparent">
@@ -204,98 +192,114 @@ export default function LandingPage() {
       </header>
 
       {/* =========================================================================
-          HERO SECTION: High-Converting, Visual Hook with Creator Badge
+          HERO SECTION: Colorful Split Hero with Interactive 3D Acadnix Model
          ========================================================================= */}
-      <section className="relative z-10 pt-12 pb-16 md:pt-20 md:pb-24">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          
-          {/* Creator & Platform Tag Badge */}
-          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-xs font-semibold bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 border border-indigo-500/25 shadow-sm mb-6 animate-pulse">
-            <span className="flex h-2 w-2 rounded-full bg-indigo-500 animate-ping" />
-            <span className="text-foreground font-medium">
-              Designed & Engineered by <strong className="text-indigo-600 dark:text-indigo-400 font-bold">Abhinav Kanwar</strong>
-            </span>
-            <span className="text-muted-foreground">•</span>
-            <span className="text-muted-foreground flex items-center gap-1">
-              <Sparkles className="w-3 h-3 text-amber-500" /> ₹0 Budget Architecture
-            </span>
-          </div>
+      <section className="relative z-10 pt-10 pb-16 md:pt-16 md:pb-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
+            {/* Left Column: Headline, Description & Vibrant CTAs */}
+            <div className="lg:col-span-7 text-center lg:text-left">
+              {/* Creator & Platform Tag Badge */}
+              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full text-xs font-semibold bg-gradient-to-r from-indigo-500/15 via-fuchsia-500/15 to-cyan-500/15 border border-indigo-500/30 shadow-sm mb-6">
+                <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-ping" />
+                <span className="text-foreground font-medium">
+                  Designed & Engineered by <strong className="bg-gradient-to-r from-indigo-500 to-fuchsia-500 bg-clip-text text-transparent font-bold">Abhinav Kanwar</strong>
+                </span>
+                <span className="text-muted-foreground hidden sm:inline">•</span>
+                <span className="text-muted-foreground hidden sm:flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-amber-500" /> ₹0 Budget OS
+                </span>
+              </div>
 
-          {/* Main App Title & Tagline */}
-          <h1 className="text-4xl sm:text-6xl md:text-7xl font-black tracking-tight leading-[1.1] max-w-5xl mx-auto">
-            Your Personal{" "}
-            <span className="gradient-text">Academic Operating System</span>
-          </h1>
+              {/* Main App Title & Tagline */}
+              <h1 className="text-4xl sm:text-5xl xl:text-6xl font-black tracking-tight leading-[1.08]">
+                Your Personal{" "}
+                <span className="bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-cyan-400 bg-clip-text text-transparent">
+                  Academic Operating System
+                </span>
+              </h1>
 
-          <p className="mt-6 text-base sm:text-xl text-muted-foreground max-w-3xl mx-auto leading-relaxed font-normal">
-            Say goodbye to scattered notebooks, unorganized PDFs, and last-minute exam panic.
-            <strong className="text-foreground"> Acadnix</strong> unifies syllabus tracking, Google Gemini AI study acceleration, timed quiz arenas, GATE preparation, and campus placement tracking into one cohesive command center.
-          </p>
+              <p className="mt-5 text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto lg:mx-0 leading-relaxed font-normal">
+                Say goodbye to scattered notebooks, unorganized PDFs, and last-minute exam panic.
+                <strong className="text-foreground"> Acadnix</strong> unifies syllabus & SGPA tracking, Google Gemini AI acceleration, sandboxed JS & C++20 DSA solving, GATE prep, and campus placements in one vibrant 3D-inspired command center.
+              </p>
 
-          {/* Action CTAs (Login & Enter) */}
-          <div className="mt-9 flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4 max-w-md mx-auto sm:max-w-none">
-            {/* Primary Login Button with high visual weight */}
-            <Link
-              href="/login"
-              className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-foreground text-background font-bold text-sm shadow-xl hover:opacity-90 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-indigo-500" />
-              <span>Login to Your Account</span>
-            </Link>
+              {/* Action CTAs (Login & Enter) */}
+              <div className="mt-8 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3.5 max-w-md mx-auto lg:max-w-none">
+                <Link
+                  href="/login"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-fuchsia-600 text-white font-bold text-sm shadow-xl shadow-indigo-500/30 hover:shadow-fuchsia-500/40 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Login to Your Account</span>
+                </Link>
 
-            {/* Launch OS Dashboard */}
-            <Link
-              href="/dashboard"
-              className="w-full sm:w-auto px-8 py-4 rounded-2xl gradient-brand text-white font-bold text-sm shadow-xl shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:opacity-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>Explore Acadnix OS</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+                <Link
+                  href="/dashboard"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold text-sm shadow-xl shadow-cyan-500/25 hover:shadow-cyan-500/40 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Explore Acadnix OS</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
 
-            {/* Register */}
-            <Link
-              href="/register"
-              className="w-full sm:w-auto px-6 py-4 rounded-2xl border bg-card/60 hover:bg-secondary font-semibold text-sm transition-all flex items-center justify-center gap-2"
-              style={{ borderColor: "var(--border)" }}
-            >
-              <UserPlus className="w-4 h-4 text-muted-foreground" />
-              <span>Create Free Account</span>
-            </Link>
+                <Link
+                  href="/register"
+                  className="w-full sm:w-auto px-6 py-3.5 rounded-2xl border bg-card/75 backdrop-blur-md hover:bg-secondary font-semibold text-sm hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <UserPlus className="w-4 h-4 text-indigo-500" />
+                  <span>Create Free Account</span>
+                </Link>
+              </div>
+            </div>
+
+            {/* Right Column: Interactive 3D Acadnix Holo-Cube Model */}
+            <div className="lg:col-span-5 flex items-center justify-center">
+              <Acadnix3DStage />
+            </div>
           </div>
 
           {/* Quick Metrics & Pillars */}
-          <div className="mt-14 grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-4xl mx-auto text-left">
-            <div className="p-4 sm:p-5 rounded-2xl bg-card/70 backdrop-blur-md border glow-card" style={{ borderColor: "var(--border)" }}>
+          <div className="mt-14 grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-6xl mx-auto text-left">
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-indigo-500/15 via-card/85 to-purple-500/10 backdrop-blur-md border border-indigo-500/25 glow-card hover:-translate-y-1.5 transition-all duration-300">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Engine</span>
-                <Bot className="w-4 h-4 text-indigo-500" />
+                <span className="text-xs text-indigo-600 dark:text-indigo-300 font-bold uppercase tracking-wider">Engine</span>
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-md">
+                  <Bot className="w-4 h-4" />
+                </div>
               </div>
-              <div className="text-2xl font-black text-foreground mt-2">Gemini 3.8 Flash</div>
+              <div className="text-xl sm:text-2xl font-black text-foreground mt-2">Gemini 3.8 Flash</div>
               <div className="text-xs text-muted-foreground mt-0.5">Latest AI study & reasoning</div>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-card/70 backdrop-blur-md border glow-card" style={{ borderColor: "var(--border)" }}>
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-cyan-500/15 via-card/85 to-blue-500/10 backdrop-blur-md border border-cyan-500/25 glow-card hover:-translate-y-1.5 transition-all duration-300">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Database</span>
-                <Shield className="w-4 h-4 text-purple-500" />
+                <span className="text-xs text-cyan-600 dark:text-cyan-300 font-bold uppercase tracking-wider">Database</span>
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-md">
+                  <Shield className="w-4 h-4" />
+                </div>
               </div>
-              <div className="text-2xl font-black text-foreground mt-2">PostgreSQL</div>
+              <div className="text-xl sm:text-2xl font-black text-foreground mt-2">PostgreSQL</div>
               <div className="text-xs text-muted-foreground mt-0.5">Supabase Auth + 18 RLS tables</div>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-card/70 backdrop-blur-md border glow-card" style={{ borderColor: "var(--border)" }}>
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-card/85 to-teal-500/10 backdrop-blur-md border border-emerald-500/25 glow-card hover:-translate-y-1.5 transition-all duration-300">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Cost</span>
-                <Flame className="w-4 h-4 text-emerald-500" />
+                <span className="text-xs text-emerald-600 dark:text-emerald-300 font-bold uppercase tracking-wider">Cost</span>
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
+                  <Flame className="w-4 h-4" />
+                </div>
               </div>
-              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-2">₹0 / Free</div>
+              <div className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-2">₹0 / Free</div>
               <div className="text-xs text-muted-foreground mt-0.5">Student budget friendly</div>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-card/70 backdrop-blur-md border glow-card" style={{ borderColor: "var(--border)" }}>
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-amber-500/15 via-card/85 to-rose-500/10 backdrop-blur-md border border-amber-500/25 glow-card hover:-translate-y-1.5 transition-all duration-300">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Architect</span>
-                <Crown className="w-4 h-4 text-amber-500" />
+                <span className="text-xs text-amber-600 dark:text-amber-300 font-bold uppercase tracking-wider">Architect</span>
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-rose-500 flex items-center justify-center text-white shadow-md">
+                  <Crown className="w-4 h-4" />
+                </div>
               </div>
               <div className="text-lg sm:text-xl font-bold text-foreground mt-2 truncate">Abhinav Kanwar</div>
               <div className="text-xs text-muted-foreground mt-0.5">Lead Architect & Designer</div>
@@ -330,7 +334,7 @@ export default function LandingPage() {
               return (
                 <button
                   key={module.id}
-                  onClick={() => setActiveTab(module.id as any)}
+                  onClick={() => setActiveTab(module.id as TabType)}
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap cursor-pointer ${
                     isActive
                       ? "gradient-brand text-white shadow-lg shadow-indigo-500/25 scale-102"
@@ -586,7 +590,7 @@ export default function LandingPage() {
               </h3>
               
               <p className="mt-3 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                "Acadnix was born out of a desire to eliminate the chaos that every engineering student faces: juggling 6 subjects, lost lecture notes, scattered LeetCode solutions, and upcoming placement tests. I built Acadnix to be the single operating system that keeps you organized, inspired, and competitive throughout college."
+                &ldquo;Acadnix was born out of a desire to eliminate the chaos that every engineering student faces: juggling 6 subjects, lost lecture notes, scattered LeetCode solutions, and upcoming placement tests. I built Acadnix to be the single operating system that keeps you organized, inspired, and competitive throughout college.&rdquo;
               </p>
 
               <div className="mt-5 flex flex-wrap items-center gap-3 justify-center sm:justify-start">
