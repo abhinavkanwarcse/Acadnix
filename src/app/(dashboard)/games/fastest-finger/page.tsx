@@ -1,16 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import {
   Zap,
   Clock,
-  Trophy,
   RotateCcw,
   CheckCircle2,
   XCircle,
-  ArrowRight,
-  Flame,
   Award,
   ChevronLeft,
   Sparkles,
@@ -73,28 +70,112 @@ export default function FastestFingerPage() {
   const QUESTION_TIME_MS = 10000;
   const [timeRemainingMs, setTimeRemainingMs] = useState(QUESTION_TIME_MS);
   const startTimeRef = useRef<number>(0);
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const handleFinishGame = useCallback((
+    finalScore: number,
+    finalCorrect: number,
+    finalIncorrect: number,
+    allTimes: number[]
+  ) => {
+    setGameState("summary");
+    const avgSpeed = allTimes.length > 0 ? Math.round(allTimes.reduce((a, b) => a + b, 0) / allTimes.length) : 0;
+    const totalElapsed = Math.round(allTimes.reduce((a, b) => a + b, 0) / 1000);
+
+    DataStore.saveGameAttempt({
+      game_type: "fastest_finger",
+      subject: "Computer Science Core",
+      difficulty: "Speed Blitz (10s)",
+      score: finalScore,
+      correct_count: finalCorrect,
+      incorrect_count: finalIncorrect,
+      response_speed_ms: avgSpeed,
+      elapsed_time_seconds: totalElapsed,
+    });
+
+    if (finalScore >= 450) {
+      confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
+    }
+  }, []);
+
+  const handleAnswer = useCallback((optionIdx: number, isTimeout: boolean = false) => {
+    if (selectedOption !== null) return;
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+    }
+
+    const elapsedMs = Math.max(50, QUESTION_TIME_MS - timeRemainingMs);
+    const responseSpeed = Math.min(QUESTION_TIME_MS, elapsedMs);
+    setSelectedOption(optionIdx);
+
+    const q = questions[currentIndex];
+    const isCorrect = !isTimeout && optionIdx === q.correct_index;
+
+    let pointsAwarded = 0;
+    if (isCorrect) {
+      const speedBonus = Math.round(((QUESTION_TIME_MS - responseSpeed) / QUESTION_TIME_MS) * 50);
+      pointsAwarded = 100 + speedBonus;
+      setScore((prev) => prev + pointsAwarded);
+      setCorrectCount((prev) => prev + 1);
+    } else {
+      setIncorrectCount((prev) => prev + 1);
+    }
+
+    setResponseTimes((prev) => [...prev, responseSpeed]);
+
+    setTimeout(() => {
+      if (currentIndex < questions.length - 1) {
+        setCurrentIndex((prev) => prev + 1);
+        setSelectedOption(null);
+        setTimeRemainingMs(QUESTION_TIME_MS);
+      } else {
+        handleFinishGame(
+          score + pointsAwarded,
+          correctCount + (isCorrect ? 1 : 0),
+          incorrectCount + (!isCorrect ? 1 : 0),
+          [...responseTimes, responseSpeed]
+        );
+      }
+    }, 900);
+  }, [
+    selectedOption,
+    timeRemainingMs,
+    QUESTION_TIME_MS,
+    questions,
+    currentIndex,
+    score,
+    correctCount,
+    incorrectCount,
+    responseTimes,
+    handleFinishGame,
+  ]);
+
+  const handleAnswerRef = useRef(handleAnswer);
+  useEffect(() => {
+    handleAnswerRef.current = handleAnswer;
+  }, [handleAnswer]);
 
   // Start question timer
   useEffect(() => {
     if (gameState === "playing" && selectedOption === null) {
-      startTimeRef.current = Date.now();
-      setTimeRemainingMs(QUESTION_TIME_MS);
+      const start = Date.now();
+      startTimeRef.current = start;
 
-      timerRef.current = setInterval(() => {
-        const elapsed = Date.now() - startTimeRef.current;
+      const timer = setInterval(() => {
+        const elapsed = Date.now() - start;
         const remaining = Math.max(0, QUESTION_TIME_MS - elapsed);
         setTimeRemainingMs(remaining);
 
         if (remaining <= 0) {
-          clearInterval(timerRef.current);
-          handleAnswer(-1, true); // Time expired
+          clearInterval(timer);
+          handleAnswerRef.current(-1, true);
         }
       }, 50);
+      timerRef.current = timer;
 
-      return () => clearInterval(timerRef.current);
+      return () => clearInterval(timer);
     }
-  }, [gameState, currentIndex, selectedOption]);
+  }, [gameState, currentIndex, selectedOption, QUESTION_TIME_MS]);
 
   const handleStartGame = async () => {
     setIsGenerating(true);
@@ -125,80 +206,7 @@ export default function FastestFingerPage() {
       setIncorrectCount(0);
       setResponseTimes([]);
       setSelectedOption(null);
-    }
-  };
-
-  const handleAnswer = (optionIdx: number, isTimeout: boolean = false) => {
-    if (selectedOption !== null) return; // Prevent double clicks
-    clearInterval(timerRef.current);
-
-    const elapsedMs = Date.now() - startTimeRef.current;
-    const responseSpeed = Math.min(QUESTION_TIME_MS, elapsedMs);
-    setSelectedOption(optionIdx);
-
-    const q = questions[currentIndex];
-    const isCorrect = !isTimeout && optionIdx === q.correct_index;
-
-    let pointsAwarded = 0;
-    if (isCorrect) {
-      // Documented Scoring Formula: Base 100 pts + Speed bonus up to 50 pts
-      const speedBonus = Math.round(((QUESTION_TIME_MS - responseSpeed) / QUESTION_TIME_MS) * 50);
-      pointsAwarded = 100 + speedBonus;
-      setScore((prev) => prev + pointsAwarded);
-      setCorrectCount((prev) => prev + 1);
-    } else {
-      setIncorrectCount((prev) => prev + 1);
-    }
-
-    setResponseTimes((prev) => [...prev, responseSpeed]);
-
-    // Delay 1 second for visual feedback then advance
-    setTimeout(() => {
-      if (currentIndex < questions.length - 1) {
-        setCurrentIndex((prev) => prev + 1);
-        setSelectedOption(null);
-      } else {
-        handleFinishGame(
-          score + pointsAwarded,
-          correctCount + (isCorrect ? 1 : 0),
-          incorrectCount + (!isCorrect ? 1 : 0),
-          [...responseTimes, responseSpeed]
-        );
-      }
-    }, 900);
-  };
-
-  const handleFinishGame = (
-    finalScore: number,
-    finalCorrect: number,
-    finalIncorrect: number,
-    allTimes: number[]
-  ) => {
-    setGameState("summary");
-    const avgSpeed = allTimes.length > 0 ? Math.round(allTimes.reduce((a, b) => a + b, 0) / allTimes.length) : 0;
-    const totalElapsed = Math.round(allTimes.reduce((a, b) => a + b, 0) / 1000);
-
-    DataStore.saveGameAttempt({
-      game_type: "fastest_finger",
-      subject: "Computer Science Core",
-      difficulty: "Speed Blitz (10s)",
-      score: finalScore,
-      correct_count: finalCorrect,
-      incorrect_count: finalIncorrect,
-      response_speed_ms: avgSpeed,
-      elapsed_time_seconds: totalElapsed,
-    });
-
-    if (finalCorrect >= 3) {
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 },
-        });
-      } catch {
-        // Safe fallback if canvas not available
-      }
+      setTimeRemainingMs(QUESTION_TIME_MS);
     }
   };
 
@@ -213,6 +221,7 @@ export default function FastestFingerPage() {
     <div className="space-y-6 max-w-2xl mx-auto pb-12">
       <Link
         href="/games"
+        prefetch={false}
         className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-medium"
       >
         <ChevronLeft className="w-4 h-4" /> Back to Games Arena
