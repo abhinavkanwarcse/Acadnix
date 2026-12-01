@@ -3,8 +3,10 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles, ArrowRight, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
+import { AcadnixLogo } from "@/components/brand/acadnix-logo";
+import { Hero3DBackground } from "@/components/landing/hero-3d-background";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -77,15 +79,16 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-background relative overflow-hidden py-10">
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
+      <Hero3DBackground />
 
-      <div className="w-full max-w-lg bg-card border rounded-3xl p-6 sm:p-8 shadow-xl relative z-10" style={{ borderColor: "var(--border)" }}>
+      <div className="w-full max-w-lg bg-card/90 backdrop-blur-xl border border-indigo-500/25 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10">
         {/* Brand */}
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl gradient-brand flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 mb-3">
-            <Sparkles className="w-6 h-6" />
+          <div className="relative mb-3">
+            <div className="absolute -inset-1.5 rounded-2xl bg-gradient-to-r from-indigo-500/40 via-purple-500/40 to-cyan-400/40 blur-md" />
+            <AcadnixLogo size="lg" className="relative w-14 h-14 rounded-2xl" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-cyan-400 bg-clip-text text-transparent">
             Create Your Acadnix Account
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
