@@ -68,6 +68,11 @@ export default function DsaTrackerPage() {
   const [runOutput, setRunOutput] = useState<string[]>([]);
   const [runStdin, setRunStdin] = useState("");
   const [isRunningCode, setIsRunningCode] = useState(false);
+  const [showTestCases, setShowTestCases] = useState(false);
+  const [isRunningTests, setIsRunningTests] = useState(false);
+  const [testCases, setTestCases] = useState<
+    Array<{ id: string; input: string; expected: string; actual?: string; passed?: boolean; error?: string }>
+  >([{ id: "tc-1", input: "", expected: "" }]);
   const [isFullscreenActive, setIsFullscreenActive] = useState(false);
   const [fullscreenBlockedByExit, setFullscreenBlockedByExit] = useState(false);
   const [focusLostOverlay, setFocusLostOverlay] = useState(false);
@@ -108,7 +113,35 @@ export default function DsaTrackerPage() {
     if (lang === "cpp") {
       return `// Problem: ${prob.title} (${prob.difficulty})\n// Pattern: ${prob.category}\n#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    cout << "Testing ${prob.title}..." << "\\n";\n    return 0;\n}\n`;
     }
+    if (lang === "python") {
+      return `# Problem: ${prob.title} (${prob.difficulty})\n# Pattern: ${prob.category}\nimport sys\n\ndef solve():\n    data = sys.stdin.read().strip()\n    print("Testing ${prob.title}...")\n    if data:\n        print("Input:", data)\n\nif __name__ == "__main__":\n    solve()\n`;
+    }
+    if (lang === "java") {
+      return `// Problem: ${prob.title} (${prob.difficulty})\n// Pattern: ${prob.category}\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        System.out.println("Testing ${prob.title}...");\n        if (sc.hasNextLine()) {\n            System.out.println("Input: " + sc.nextLine());\n        }\n        sc.close();\n    }\n}\n`;
+    }
     return `// Problem: ${prob.title} (${prob.difficulty})\n// Pattern: ${prob.category}\n\nfunction solve() {\n  // Write & test your JavaScript solution here\n  console.log("Testing ${prob.title}...");\n  return true;\n}\n\nconsole.log("Result:", solve());\n`;
+  };
+
+  const getSavedDraft = (probId: string, lang: string): string | null => {
+    try {
+      const raw = localStorage.getItem("acadnix_dsa_drafts");
+      if (!raw) return null;
+      const drafts = JSON.parse(raw) as Record<string, string>;
+      return typeof drafts[`${probId}:${lang}`] === "string" ? drafts[`${probId}:${lang}`] : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveDraft = (probId: string, lang: string, code: string) => {
+    try {
+      const raw = localStorage.getItem("acadnix_dsa_drafts");
+      const drafts = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      drafts[`${probId}:${lang}`] = code;
+      localStorage.setItem("acadnix_dsa_drafts", JSON.stringify(drafts));
+    } catch {
+      // ignore storage quota errors
+    }
   };
 
   const handleStartFullscreenSolve = async (prob: DsaProblem) => {
@@ -120,7 +153,9 @@ export default function DsaTrackerPage() {
     setSolveNotes(prob.notes || "");
     setRunOutput([]);
     setRunStdin("");
-    setSolveCode(buildStarterCode(prob, solveLanguage));
+    setShowTestCases(false);
+    setTestCases([{ id: "tc-1", input: "", expected: "" }]);
+    setSolveCode(getSavedDraft(prob.id, solveLanguage) ?? buildStarterCode(prob, solveLanguage));
     setSolveSeconds(0);
     setTabSwitchCount(0);
     setFullscreenExitCount(0);
@@ -134,125 +169,168 @@ export default function DsaTrackerPage() {
     await requestEnterFullscreen();
   };
 
-  const handleRunCode = async () => {
-    if (solveLanguage === "cpp") {
-      setIsRunningCode(true);
-      setRunOutput(["Compiling & running C++ (C++20)..."]);
-      try {
-        const res = await fetch("/api/dsa/run", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            language: "cpp",
-            code: solveCode,
-            stdin: runStdin,
-          }),
-        });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          stage?: "compile" | "run";
-          stdout?: string;
-          stderr?: string;
-          exitCode?: number | null;
-          ms?: number;
-          runner?: string;
-          error?: string;
+  const executeCodeRun = async (
+    lang: "javascript" | "cpp" | "python" | "java" | "typescript",
+    code: string,
+    stdin: string
+  ): Promise<{ ok: boolean; stage: "compile" | "run"; stdout: string; stderr: string; ms: number; runner: string }> => {
+    if (lang === "cpp" || lang === "python" || lang === "java") {
+      const res = await fetch("/api/dsa/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: lang, code, stdin }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        stage?: "compile" | "run";
+        stdout?: string;
+        stderr?: string;
+        exitCode?: number | null;
+        ms?: number;
+        runner?: string;
+        error?: string;
+      };
+      if (!res.ok || data.error) {
+        return {
+          ok: false,
+          stage: "run",
+          stdout: "",
+          stderr: data.error || `HTTP ${res.status}`,
+          ms: 0,
+          runner: lang,
         };
-
-        if (!res.ok || data.error) {
-          setRunOutput([`❌ ${data.error || `HTTP ${res.status}`}`]);
-          return;
-        }
-
-        const lines: string[] = [];
-        if (data.stdout) {
-          lines.push(...data.stdout.replace(/\r\n/g, "\n").trimEnd().split("\n"));
-        }
-        if (data.stderr) {
-          const prefix = data.stage === "compile" ? "❌ Compile Error:" : "⚠️ Stderr:";
-          lines.push(prefix, ...data.stderr.replace(/\r\n/g, "\n").trimEnd().split("\n"));
-        }
-        if (data.ok) {
-          if (!data.stdout && !data.stderr) {
-            lines.push("(No stdout output)");
-          }
-          lines.push(`✓ Finished in ${data.ms ?? 0} ms (${data.runner || "c++20"})`);
-        } else if (!data.stderr) {
-          lines.push(`❌ Exited with code ${data.exitCode ?? "unknown"}`);
-        }
-        setRunOutput(lines);
-      } catch (err) {
-        setRunOutput([`❌ Execution failed: ${err instanceof Error ? err.message : "Network error"}`]);
-      } finally {
-        setIsRunningCode(false);
       }
-      return;
+      return {
+        ok: Boolean(data.ok),
+        stage: data.stage || "run",
+        stdout: data.stdout || "",
+        stderr: data.stderr || (data.ok ? "" : `Exited with code ${data.exitCode ?? "unknown"}`),
+        ms: data.ms ?? 0,
+        runner: data.runner || lang,
+      };
     }
 
-    if (solveLanguage !== "javascript" && solveLanguage !== "typescript") {
-      setRunOutput([
-        `ℹ️ In-browser sandbox executes JavaScript and C++ directly. Switch the language dropdown to "JavaScript (Runnable)" or "C++ (Runnable)" to run & test your logic live.`,
-      ]);
-      return;
-    }
+    return await new Promise((resolve) => {
+      const workerSource = `
+        const logs = [];
+        const stdinVal = ${JSON.stringify(stdin)};
+        console.log = (...args) => {
+          logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
+        };
+        console.error = (...args) => {
+          logs.push('ERROR: ' + args.map(a => String(a)).join(' '));
+        };
+        try {
+          const t0 = performance.now();
+          const fn = new Function('stdin', ${JSON.stringify(code)});
+          fn(stdinVal);
+          const ms = Math.round(performance.now() - t0);
+          postMessage({ ok: true, logs, ms });
+        } catch (err) {
+          postMessage({ ok: false, logs, error: err && err.message ? err.message : String(err) });
+        }
+      `;
+      const blob = new Blob([workerSource], { type: "application/javascript" });
+      const workerUrl = URL.createObjectURL(blob);
+      const worker = new Worker(workerUrl);
 
+      const timeoutId = setTimeout(() => {
+        worker.terminate();
+        URL.revokeObjectURL(workerUrl);
+        resolve({
+          ok: false,
+          stage: "run",
+          stdout: "",
+          stderr: "Execution timed out after 2000ms (possible infinite loop).",
+          ms: 2000,
+          runner: "web-worker",
+        });
+      }, 2000);
+
+      worker.onmessage = (e) => {
+        clearTimeout(timeoutId);
+        worker.terminate();
+        URL.revokeObjectURL(workerUrl);
+        const { ok, logs, ms, error } = e.data as { ok: boolean; logs: string[]; ms?: number; error?: string };
+        resolve({
+          ok,
+          stage: "run",
+          stdout: logs.join("\n"),
+          stderr: error || "",
+          ms: ms ?? 0,
+          runner: "web-worker",
+        });
+      };
+
+      worker.onerror = (err) => {
+        clearTimeout(timeoutId);
+        worker.terminate();
+        URL.revokeObjectURL(workerUrl);
+        resolve({
+          ok: false,
+          stage: "compile",
+          stdout: "",
+          stderr: err.message,
+          ms: 0,
+          runner: "web-worker",
+        });
+      };
+    });
+  };
+
+  const handleRunCode = async () => {
     setIsRunningCode(true);
-    setRunOutput(["Running in sandboxed Web Worker..."]);
+    setRunOutput([
+      solveLanguage === "javascript" || solveLanguage === "typescript"
+        ? "Running in sandboxed Web Worker..."
+        : `Executing ${solveLanguage.toUpperCase()}...`,
+    ]);
 
-    const workerSource = `
-      const logs = [];
-      const originalLog = console.log;
-      console.log = (...args) => {
-        logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
-      };
-      console.error = (...args) => {
-        logs.push('ERROR: ' + args.map(a => String(a)).join(' '));
-      };
-      try {
-        const t0 = performance.now();
-        const fn = new Function(${JSON.stringify(solveCode)});
-        fn();
-        const ms = (performance.now() - t0).toFixed(2);
-        postMessage({ ok: true, logs, ms });
-      } catch (err) {
-        postMessage({ ok: false, logs, error: err && err.message ? err.message : String(err) });
+    try {
+      const result = await executeCodeRun(solveLanguage, solveCode, runStdin);
+      const lines: string[] = [];
+      if (result.stdout) {
+        lines.push(...result.stdout.replace(/\r\n/g, "\n").trimEnd().split("\n"));
       }
-    `;
-
-    const blob = new Blob([workerSource], { type: "application/javascript" });
-    const workerUrl = URL.createObjectURL(blob);
-    const worker = new Worker(workerUrl);
-
-    const timeoutId = setTimeout(() => {
-      worker.terminate();
-      URL.revokeObjectURL(workerUrl);
-      setRunOutput(["⏱️ Execution timed out after 2000ms (possible infinite loop)."]);
-      setIsRunningCode(false);
-    }, 2000);
-
-    worker.onmessage = (e) => {
-      clearTimeout(timeoutId);
-      worker.terminate();
-      URL.revokeObjectURL(workerUrl);
-      const { ok, logs, ms, error } = e.data;
-      if (ok) {
-        setRunOutput([
-          ...(logs.length > 0 ? logs : ["(No console.log output)"]),
-          `✓ Finished in ${ms} ms`,
-        ]);
-      } else {
-        setRunOutput([...logs, `❌ Runtime Error: ${error}`]);
+      if (result.stderr) {
+        const prefix = result.stage === "compile" ? "❌ Compile Error:" : "❌ Runtime Error:";
+        lines.push(prefix, ...result.stderr.replace(/\r\n/g, "\n").trimEnd().split("\n"));
       }
+      if (result.ok) {
+        if (!result.stdout && !result.stderr) {
+          lines.push("(No output)");
+        }
+        lines.push(`✓ Finished in ${result.ms} ms (${result.runner})`);
+      }
+      setRunOutput(lines);
+    } catch (err) {
+      setRunOutput([`❌ Execution failed: ${err instanceof Error ? err.message : "Network error"}`]);
+    } finally {
       setIsRunningCode(false);
-    };
+    }
+  };
 
-    worker.onerror = (err) => {
-      clearTimeout(timeoutId);
-      worker.terminate();
-      URL.revokeObjectURL(workerUrl);
-      setRunOutput([`❌ Syntax/Worker Error: ${err.message}`]);
-      setIsRunningCode(false);
-    };
+  const handleRunTestCases = async () => {
+    if (testCases.length === 0) return;
+    setIsRunningTests(true);
+    try {
+      const updated = [];
+      for (const tc of testCases) {
+        const res = await executeCodeRun(solveLanguage, solveCode, tc.input);
+        const actual = res.stdout.replace(/\r\n/g, "\n").trim();
+        const expected = tc.expected.replace(/\r\n/g, "\n").trim();
+        const passed = res.ok && (expected === "" ? true : actual === expected);
+        updated.push({
+          ...tc,
+          actual: res.ok ? actual || "(empty)" : res.stderr,
+          passed,
+          error: res.ok ? undefined : res.stderr,
+        });
+      }
+      setTestCases(updated);
+    } finally {
+      setIsRunningTests(false);
+    }
   };
 
   const handleFinishFullscreenSolve = async (newStatus?: DsaStatus) => {
@@ -1500,11 +1578,9 @@ export default function DsaTrackerPage() {
                     value={solveLanguage}
                     onChange={(e) => {
                       const nextLang = e.target.value as "javascript" | "cpp" | "python" | "java" | "typescript";
-                      if (
-                        solvingProblem &&
-                        (solveCode === buildStarterCode(solvingProblem, solveLanguage) || !solveCode.trim())
-                      ) {
-                        setSolveCode(buildStarterCode(solvingProblem, nextLang));
+                      if (solvingProblem) {
+                        saveDraft(solvingProblem.id, solveLanguage, solveCode);
+                        setSolveCode(getSavedDraft(solvingProblem.id, nextLang) ?? buildStarterCode(solvingProblem, nextLang));
                       }
                       setSolveLanguage(nextLang);
                       setRunOutput([]);
@@ -1514,10 +1590,18 @@ export default function DsaTrackerPage() {
                   >
                     <option value="javascript">JavaScript (Runnable)</option>
                     <option value="cpp">C++ (Runnable)</option>
-                    <option value="python">Python</option>
-                    <option value="java">Java</option>
+                    <option value="python">Python 3 (Runnable)</option>
+                    <option value="java">Java (Runnable)</option>
                     <option value="typescript">TypeScript</option>
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowTestCases((prev) => !prev)}
+                    className="px-3 py-1.5 rounded-xl border bg-secondary/60 hover:bg-secondary text-foreground text-xs font-semibold cursor-pointer"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    Test Cases ({testCases.length})
+                  </button>
                   <button
                     type="button"
                     onClick={handleRunCode}
@@ -1540,7 +1624,11 @@ export default function DsaTrackerPage() {
 
               <textarea
                 value={solveCode}
-                onChange={(e) => setSolveCode(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSolveCode(val);
+                  if (solvingProblem) saveDraft(solvingProblem.id, solveLanguage, val);
+                }}
                 onPaste={(e) => {
                   e.preventDefault();
                   setPasteWarning(true);
@@ -1550,8 +1638,8 @@ export default function DsaTrackerPage() {
                 style={{ borderColor: "var(--border)" }}
               />
 
-              {/* Custom Stdin for C++ */}
-              {solveLanguage === "cpp" && (
+              {/* Custom Stdin for Compiled / Script Languages */}
+              {(solveLanguage === "cpp" || solveLanguage === "python" || solveLanguage === "java") && (
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold uppercase text-muted-foreground">
                     Standard Input (stdin, optional)
@@ -1560,11 +1648,106 @@ export default function DsaTrackerPage() {
                     value={runStdin}
                     onChange={(e) => setRunStdin(e.target.value)}
                     rows={2}
-                    placeholder="Optional input for cin / scanf..."
+                    placeholder="Optional input for stdin / Scanner / cin..."
                     spellCheck={false}
                     className="w-full px-3 py-2 rounded-xl border bg-background text-foreground font-mono text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
                     style={{ borderColor: "var(--border)" }}
                   />
+                </div>
+              )}
+
+              {/* Custom Test Cases Runner */}
+              {showTestCases && (
+                <div className="p-3.5 rounded-2xl bg-secondary/40 border space-y-2.5 max-h-56 overflow-y-auto" style={{ borderColor: "var(--border)" }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase text-muted-foreground">
+                      Custom Test Cases
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTestCases((prev) => [
+                            ...prev,
+                            { id: `tc-${Date.now()}`, input: "", expected: "" },
+                          ])
+                        }
+                        className="px-2.5 py-1 rounded-lg border bg-card text-foreground text-[11px] font-semibold hover:bg-secondary cursor-pointer"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        + Add Case
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRunTestCases}
+                        disabled={isRunningTests}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {isRunningTests ? "Testing..." : "Run All Tests"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {testCases.map((tc, idx) => (
+                    <div key={tc.id} className="p-2.5 rounded-xl bg-card border space-y-2" style={{ borderColor: "var(--border)" }}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-foreground">Case #{idx + 1}</span>
+                        <div className="flex items-center gap-2">
+                          {tc.passed !== undefined && (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                tc.passed
+                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                              }`}
+                            >
+                              {tc.passed ? "PASS" : "FAIL"}
+                            </span>
+                          )}
+                          {testCases.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setTestCases((prev) => prev.filter((item) => item.id !== tc.id))}
+                              className="text-[10px] text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={tc.input}
+                          onChange={(e) =>
+                            setTestCases((prev) =>
+                              prev.map((item) => (item.id === tc.id ? { ...item, input: e.target.value } : item))
+                            )
+                          }
+                          placeholder="Input (stdin)"
+                          className="px-2.5 py-1.5 rounded-lg border bg-background text-foreground font-mono text-[11px]"
+                          style={{ borderColor: "var(--border)" }}
+                        />
+                        <input
+                          type="text"
+                          value={tc.expected}
+                          onChange={(e) =>
+                            setTestCases((prev) =>
+                              prev.map((item) => (item.id === tc.id ? { ...item, expected: e.target.value } : item))
+                            )
+                          }
+                          placeholder="Expected stdout"
+                          className="px-2.5 py-1.5 rounded-lg border bg-background text-foreground font-mono text-[11px]"
+                          style={{ borderColor: "var(--border)" }}
+                        />
+                      </div>
+                      {tc.actual !== undefined && (
+                        <div className="text-[11px] font-mono text-muted-foreground">
+                          Actual: <span className="text-foreground">{tc.actual}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
 
