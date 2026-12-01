@@ -1,19 +1,89 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Sparkles, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 export default function UpdatePasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+          <Sparkles className="w-8 h-8 text-indigo-600 animate-pulse" />
+        </div>
+      }
+    >
+      <UpdatePasswordContent />
+    </Suspense>
+  );
+}
+
+function UpdatePasswordContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const code = searchParams.get("code");
+
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [verifyingSession, setVerifyingSession] = useState(() => isSupabaseConfigured());
+  const [hasRecoverySession, setHasRecoverySession] = useState(() => !isSupabaseConfigured());
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
+    const supabase = createClient();
+    let active = true;
+
+    async function initRecovery() {
+      try {
+        if (code) {
+          const { error: exchErr } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchErr && active) {
+            setError("This password reset link is invalid or has expired. Please request a new one.");
+            setVerifyingSession(false);
+            return;
+          }
+        }
+
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (active) {
+          setHasRecoverySession(Boolean(session));
+          setVerifyingSession(false);
+        }
+      } catch {
+        if (active) {
+          setVerifyingSession(false);
+        }
+      }
+    }
+
+    initRecovery();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN" || session) {
+        setHasRecoverySession(true);
+        setVerifyingSession(false);
+        setError(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [code]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,8 +110,8 @@ export default function UpdatePasswordPage() {
           setLoading(false);
           return;
         }
-      } catch (err: any) {
-        setError(err.message || "Failed to update password");
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to update password");
         setLoading(false);
         return;
       }
@@ -50,8 +120,9 @@ export default function UpdatePasswordPage() {
     setLoading(false);
     setSuccess(true);
     setTimeout(() => {
+      router.refresh();
       router.push("/dashboard");
-    }, 2000);
+    }, 1500);
   };
 
   return (
@@ -69,7 +140,12 @@ export default function UpdatePasswordPage() {
           </p>
         </div>
 
-        {success ? (
+        {verifyingSession ? (
+          <div className="py-8 text-center space-y-3">
+            <Sparkles className="w-8 h-8 text-indigo-600 animate-pulse mx-auto" />
+            <p className="text-xs text-muted-foreground">Verifying password recovery session...</p>
+          </div>
+        ) : success ? (
           <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/20 text-center space-y-3">
             <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
             <h3 className="font-semibold text-emerald-800 dark:text-emerald-300 text-sm">
@@ -78,6 +154,30 @@ export default function UpdatePasswordPage() {
             <p className="text-xs text-muted-foreground">
               Redirecting you to your dashboard...
             </p>
+          </div>
+        ) : !hasRecoverySession ? (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-3">
+            <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
+            <h3 className="font-semibold text-foreground text-sm">
+              Recovery Session Missing or Expired
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {error || "Please open this page from the password reset link sent to your email, or request a new reset link."}
+            </p>
+            <div className="pt-1 flex items-center justify-center gap-3">
+              <Link
+                href="/forgot-password"
+                className="px-4 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95"
+              >
+                Request Reset Link
+              </Link>
+              <Link
+                href="/login"
+                className="px-4 py-2 rounded-xl bg-secondary text-foreground font-semibold text-xs hover:bg-secondary/80"
+              >
+                Back to Sign In
+              </Link>
+            </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
