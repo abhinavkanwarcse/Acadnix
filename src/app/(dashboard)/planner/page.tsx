@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   CalendarCheck,
   CheckCircle2,
@@ -13,25 +13,51 @@ import {
   Trash2,
   AlertCircle,
   Calendar as CalendarIcon,
-  Filter,
   Check,
   Flame,
   X,
   Sparkles,
-  BookOpen,
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
 import { Task, StudySession, RevisionItem, Course, TaskPriority } from "@/lib/supabase/types";
 import { cn, formatDate, formatDuration } from "@/lib/utils";
 
 export default function PlannerPage() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [studySessions, setStudySessions] = useState<StudySession[]>([]);
-  const [revisionItems, setRevisionItems] = useState<RevisionItem[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [tasks, setTasks] = useState<Task[]>(() => DataStore.getTasks());
+  const [studySessions, setStudySessions] = useState<StudySession[]>(() => DataStore.getStudySessions());
+  const [revisionItems, setRevisionItems] = useState<RevisionItem[]>(() => DataStore.getRevisionItems());
+  const [courses, setCourses] = useState<Course[]>(() => DataStore.getCourses());
 
   // Navigation tab inside Planner
-  const [activeTab, setActiveTab] = useState<"tasks" | "timer" | "revision">("tasks");
+  const [activeTab, setActiveTab] = useState<"tasks" | "timer" | "revision" | "timetable">("tasks");
+
+  // Weekly Timetable State
+  const [timetable, setTimetable] = useState<
+    Array<{ id: string; day: string; timeSlot: string; subject: string; kind: "Lecture" | "Lab" | "Deep Work" }>
+  >(() => {
+    const defaults: Array<{ id: string; day: string; timeSlot: string; subject: string; kind: "Lecture" | "Lab" | "Deep Work" }> = [
+      { id: "tt-1", day: "Mon", timeSlot: "09:00 - 10:30", subject: "Data Structures & Algorithms", kind: "Lecture" },
+      { id: "tt-2", day: "Mon", timeSlot: "18:00 - 19:30", subject: "DSA LeetCode Practice", kind: "Deep Work" },
+      { id: "tt-3", day: "Tue", timeSlot: "10:00 - 11:30", subject: "Operating Systems", kind: "Lecture" },
+      { id: "tt-4", day: "Wed", timeSlot: "14:00 - 16:00", subject: "DBMS Lab", kind: "Lab" },
+      { id: "tt-5", day: "Thu", timeSlot: "19:00 - 20:30", subject: "GATE CSE Revision", kind: "Deep Work" },
+      { id: "tt-6", day: "Fri", timeSlot: "11:00 - 12:30", subject: "Computer Networks", kind: "Lecture" },
+      { id: "tt-7", day: "Sat", timeSlot: "10:00 - 12:00", subject: "Timed GATE Mock / Contest", kind: "Deep Work" },
+    ];
+    if (typeof window === "undefined") return defaults;
+    try {
+      const raw = localStorage.getItem("acadnix_weekly_timetable");
+      return raw ? JSON.parse(raw) : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+  const [ttForm, setTtForm] = useState({
+    day: "Mon",
+    timeSlot: "09:00 - 10:30",
+    subject: "",
+    kind: "Deep Work" as "Lecture" | "Lab" | "Deep Work",
+  });
 
   // Filter Tasks
   const [taskFilter, setTaskFilter] = useState<"all" | "pending" | "completed" | "overdue">("all");
@@ -43,48 +69,113 @@ export default function PlannerPage() {
   const [timerMode, setTimerMode] = useState<"pomodoro" | "stopwatch">("pomodoro");
   const [selectedCourseForSession, setSelectedCourseForSession] = useState<string>("");
   const [sessionNotes, setSessionNotes] = useState("");
+  const [timerNotification, setTimerNotification] = useState<string | null>(null);
 
   // Modals
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [revisionModalOpen, setRevisionModalOpen] = useState(false);
 
-  const [todayStr, setTodayStr] = useState<string>("");
+  const [todayStr] = useState<string>(() => new Date().toISOString().split("T")[0]);
 
   // Forms
-  const [taskForm, setTaskForm] = useState({
+  const [taskForm, setTaskForm] = useState(() => ({
     title: "",
     course_id: "",
-    due_date: "",
+    due_date: new Date(Date.now() + 86400000).toISOString().split("T")[0],
     priority: "medium" as TaskPriority,
     description: "",
-  });
+  }));
 
-  const [revisionForm, setRevisionForm] = useState({
+  const [revisionForm, setRevisionForm] = useState(() => ({
     title: "",
     course_id: "",
-    next_due_date: "",
-  });
+    next_due_date: new Date().toISOString().split("T")[0],
+  }));
 
-  useEffect(() => {
-    const today = new Date().toISOString().split("T")[0];
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().split("T")[0];
-    setTodayStr(today);
-    setTaskForm((prev) => ({ ...prev, due_date: tomorrow }));
-    setRevisionForm((prev) => ({ ...prev, next_due_date: today }));
-    loadData();
+  const playPomodoroChime = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextClass) return;
+      const ctx = new AudioContextClass();
+      
+      // Gentle harmonic chime (F#5, A5, D6)
+      const notes = [
+        { freq: 739.99, start: 0, duration: 0.4 },
+        { freq: 880.00, start: 0.15, duration: 0.6 },
+        { freq: 1174.66, start: 0.35, duration: 0.9 },
+      ];
+      
+      notes.forEach(({ freq, start, duration }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+        
+        gain.gain.setValueAtTime(0.25, ctx.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + duration);
+        
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc.start(ctx.currentTime + start);
+        osc.stop(ctx.currentTime + start + duration);
+      });
+    } catch {
+      // Audio context restricted or unavailable
+    }
+  };
+
+  const loadData = useCallback(() => {
+    setTasks(DataStore.getTasks());
+    setStudySessions(DataStore.getStudySessions());
+    setRevisionItems(DataStore.getRevisionItems());
+    setCourses(DataStore.getCourses());
   }, []);
+
+  const handleLogTimerSession = useCallback((durationOverride?: number) => {
+    const duration = durationOverride || (timerMode === "stopwatch" ? timerSeconds : 1500 - timerSeconds);
+    if (duration < 60) {
+      setTimerNotification("⚠️ Study session was shorter than 1 minute and was not logged.");
+      return;
+    }
+
+    const course = courses.find((c) => c.id === selectedCourseForSession);
+    DataStore.addStudySession({
+      course_id: selectedCourseForSession || null,
+      course_name: course ? course.name : "General Study",
+      duration_seconds: duration,
+      started_at: new Date(Date.now() - duration * 1000).toISOString(),
+      ended_at: new Date().toISOString(),
+      notes: sessionNotes || null,
+    });
+
+    setSessionNotes("");
+    setTimerRunning(false);
+    if (timerMode === "pomodoro") setTimerSeconds(1500);
+    else setTimerSeconds(0);
+
+    setTimerNotification(`✅ Successfully logged ${formatDuration(duration)} study session!`);
+    loadData();
+  }, [courses, timerMode, timerSeconds, selectedCourseForSession, sessionNotes, loadData]);
+
+  const logTimerRef = useRef(handleLogTimerSession);
+  useEffect(() => {
+    logTimerRef.current = handleLogTimerSession;
+  }, [handleLogTimerSession]);
 
   // Timer interval effect
   useEffect(() => {
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
     if (timerRunning) {
       interval = setInterval(() => {
         setTimerSeconds((prev) => {
           if (timerMode === "pomodoro") {
             if (prev <= 1) {
               setTimerRunning(false);
-              handleLogTimerSession(1500);
-              alert("🎉 Pomodoro complete! Great study session.");
+              logTimerRef.current(1500);
+              playPomodoroChime();
+              setTimerNotification("🎉 Pomodoro complete! 25-minute focused session saved.");
               return 1500;
             }
             return prev - 1;
@@ -94,15 +185,10 @@ export default function PlannerPage() {
         });
       }, 1000);
     }
-    return () => clearInterval(interval);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
   }, [timerRunning, timerMode]);
-
-  const loadData = () => {
-    setTasks(DataStore.getTasks());
-    setStudySessions(DataStore.getStudySessions());
-    setRevisionItems(DataStore.getRevisionItems());
-    setCourses(DataStore.getCourses());
-  };
 
   const handleToggleTask = (id: string) => {
     DataStore.toggleTask(id);
@@ -112,6 +198,39 @@ export default function PlannerPage() {
   const handleDeleteTask = (id: string) => {
     DataStore.deleteTask(id);
     loadData();
+  };
+
+  const handleDeleteRevisionItem = (id: string) => {
+    DataStore.deleteRevisionItem(id);
+    loadData();
+  };
+
+  const handleAddTimetableSlot = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ttForm.subject.trim()) return;
+    const next = [
+      ...timetable,
+      {
+        id: `tt-${Date.now()}`,
+        day: ttForm.day,
+        timeSlot: ttForm.timeSlot,
+        subject: ttForm.subject.trim(),
+        kind: ttForm.kind,
+      },
+    ];
+    setTimetable(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("acadnix_weekly_timetable", JSON.stringify(next));
+    }
+    setTtForm({ ...ttForm, subject: "" });
+  };
+
+  const handleDeleteTimetableSlot = (id: string) => {
+    const next = timetable.filter((s) => s.id !== id);
+    setTimetable(next);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("acadnix_weekly_timetable", JSON.stringify(next));
+    }
   };
 
   const handleSaveTask = (e: React.FormEvent) => {
@@ -141,27 +260,6 @@ export default function PlannerPage() {
     loadData();
   };
 
-  // Timer Handlers
-  const handleLogTimerSession = (durationOverride?: number) => {
-    const duration = durationOverride || (timerMode === "stopwatch" ? timerSeconds : 1500 - timerSeconds);
-    if (duration < 60) {
-      alert("Study session was shorter than 1 minute and was not logged.");
-      return;
-    }
-    const course = courses.find((c) => c.id === selectedCourseForSession);
-    DataStore.addStudySession({
-      course_id: selectedCourseForSession || null,
-      course_name: course ? course.name : "General Study",
-      duration_seconds: duration,
-      started_at: new Date(Date.now() - duration * 1000).toISOString(),
-      ended_at: new Date().toISOString(),
-      notes: sessionNotes || null,
-    });
-    setTimerRunning(false);
-    setTimerSeconds(timerMode === "pomodoro" ? 1500 : 0);
-    setSessionNotes("");
-    loadData();
-  };
 
   // Revision Handlers
   const handleMarkRevised = (id: string) => {
@@ -268,7 +366,7 @@ export default function PlannerPage() {
         <button
           onClick={() => setActiveTab("revision")}
           className={cn(
-            "px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2",
+            "px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer",
             activeTab === "revision"
               ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
               : "bg-secondary text-muted-foreground hover:text-foreground"
@@ -276,6 +374,19 @@ export default function PlannerPage() {
         >
           <RotateCcw className="w-4 h-4" />
           <span>Spaced Repetition ({revisionDueCount} due today)</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("timetable")}
+          className={cn(
+            "px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer",
+            activeTab === "timetable"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
+              : "bg-secondary text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <CalendarIcon className="w-4 h-4" />
+          <span>Weekly Timetable</span>
         </button>
       </div>
 
@@ -342,7 +453,7 @@ export default function PlannerPage() {
               <CheckCircle2 className="w-12 h-12 text-muted-foreground mx-auto mb-2 opacity-40" />
               <h4 className="text-base font-semibold text-foreground">No Tasks In This View</h4>
               <p className="text-xs text-muted-foreground mt-1">
-                You're all caught up! Add a new academic task to keep your momentum going.
+                You&apos;re all caught up! Add a new academic task to keep your momentum going.
               </p>
               <button
                 onClick={() => setTaskModalOpen(true)}
@@ -450,6 +561,18 @@ export default function PlannerPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 Cols: Interactive Stopwatch / Pomodoro */}
           <div className="lg:col-span-2 bg-card border rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col items-center text-center space-y-6" style={{ borderColor: "var(--border)" }}>
+            {timerNotification && (
+              <div className="w-full p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-between shadow-sm">
+                <span>{timerNotification}</span>
+                <button
+                  onClick={() => setTimerNotification(null)}
+                  className="p-1 rounded-lg hover:bg-indigo-500/20 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-secondary">
               <button
                 onClick={() => {
@@ -458,11 +581,11 @@ export default function PlannerPage() {
                   setTimerSeconds(1500);
                 }}
                 className={cn(
-                  "px-4 py-1.5 rounded-xl text-xs font-bold transition-all",
+                  "px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
                   timerMode === "pomodoro" ? "bg-card text-foreground shadow" : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                Pomodoro (25m)
+                Pomodoro Mode
               </button>
               <button
                 onClick={() => {
@@ -471,13 +594,38 @@ export default function PlannerPage() {
                   setTimerSeconds(0);
                 }}
                 className={cn(
-                  "px-4 py-1.5 rounded-xl text-xs font-bold transition-all",
+                  "px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer",
                   timerMode === "stopwatch" ? "bg-card text-foreground shadow" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 Stopwatch Count-Up
               </button>
             </div>
+
+            {/* Quick Presets for Pomodoro */}
+            {timerMode === "pomodoro" && !timerRunning && (
+              <div className="flex items-center gap-2 flex-wrap justify-center">
+                {[
+                  { label: "25m Focus", sec: 1500 },
+                  { label: "50m Deep Work", sec: 3000 },
+                  { label: "5m Short Break", sec: 300 },
+                  { label: "15m Long Break", sec: 900 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    onClick={() => setTimerSeconds(preset.sec)}
+                    className={cn(
+                      "px-3 py-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                      timerSeconds === preset.sec
+                        ? "bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/20 font-bold"
+                        : "bg-background border-border/70 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Circular Timer Display */}
             <div className="w-64 h-64 rounded-full border-8 border-indigo-500/20 flex flex-col items-center justify-center relative shadow-inner">
@@ -504,7 +652,7 @@ export default function PlannerPage() {
                   setTimerRunning(false);
                   setTimerSeconds(timerMode === "pomodoro" ? 1500 : 0);
                 }}
-                className="p-3 rounded-2xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                className="p-3 rounded-2xl bg-secondary text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 title="Reset Timer"
               >
                 <ResetIcon className="w-4 h-4" />
@@ -513,7 +661,7 @@ export default function PlannerPage() {
               {timerSeconds > 0 && !timerRunning && (
                 <button
                   onClick={() => handleLogTimerSession()}
-                  className="px-4 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs shadow hover:bg-emerald-500 transition-colors"
+                  className="px-4 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-xs shadow hover:bg-emerald-500 transition-colors cursor-pointer"
                 >
                   Save Study Session
                 </button>
@@ -609,6 +757,31 @@ export default function PlannerPage() {
       {/* ===================== TAB 3: SPACED REPETITION ===================== */}
       {activeTab === "revision" && (
         <div className="space-y-4">
+          {/* Due Today Banner */}
+          {revisionDueCount > 0 && (
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                    {revisionDueCount} Topic{revisionDueCount > 1 ? "s" : ""} Due for Spaced Revision Today
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                      Priority Recall
+                    </span>
+                  </h4>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Active recall at targeted intervals prevents the forgetting curve and cements key concepts permanently.
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/30 shrink-0">
+                {revisionDueCount} due
+              </span>
+            </div>
+          )}
+
           <div className="p-4 rounded-2xl bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-transparent border border-purple-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
               <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
@@ -620,60 +793,214 @@ export default function PlannerPage() {
             </div>
             <button
               onClick={() => setRevisionModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95 shrink-0"
+              className="px-3.5 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95 shrink-0 cursor-pointer"
             >
               Add Item to Revise
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {revisionItems.map((item) => {
-              const isDueToday = item.next_due_date <= todayStr;
+          {revisionItems.length === 0 ? (
+            <div className="text-center py-16 bg-card border rounded-3xl" style={{ borderColor: "var(--border)" }}>
+              <RotateCcw className="w-12 h-12 text-muted-foreground mx-auto mb-2 opacity-40" />
+              <h4 className="text-base font-semibold text-foreground">No Spaced Repetition Items</h4>
+              <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                Add formulas, definitions, and theorems you want to commit to long-term memory.
+              </p>
+              <button
+                onClick={() => setRevisionModalOpen(true)}
+                className="mt-4 px-4 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow cursor-pointer"
+              >
+                Add Revision Item
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {revisionItems.map((item) => {
+                const isDueToday = item.next_due_date <= todayStr;
 
-              return (
-                <div
-                  key={item.id}
-                  className={cn(
-                    "p-5 rounded-2xl bg-card border shadow-sm flex flex-col justify-between space-y-4 transition-all",
-                    isDueToday && "border-amber-500/50 ring-1 ring-amber-500/20"
-                  )}
-                  style={{ borderColor: isDueToday ? undefined : "var(--border)" }}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground">
-                        {item.course_name || "General Topic"}
-                      </span>
-                      {isDueToday ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white flex items-center gap-1">
-                          <AlertCircle className="w-2.5 h-2.5" /> Due Today
+                return (
+                  <div
+                    key={item.id}
+                    className={cn(
+                      "p-5 rounded-2xl bg-card border shadow-sm flex flex-col justify-between space-y-4 transition-all",
+                      isDueToday && "border-amber-500/50 ring-1 ring-amber-500/20"
+                    )}
+                    style={{ borderColor: isDueToday ? undefined : "var(--border)" }}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground">
+                          {item.course_name || "General Topic"}
                         </span>
-                      ) : (
-                        <span className="text-[10px] font-medium text-muted-foreground">
-                          Due {item.next_due_date}
+                        {isDueToday ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white flex items-center gap-1">
+                            <AlertCircle className="w-2.5 h-2.5" /> Due Today
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-medium text-muted-foreground">
+                            Due {item.next_due_date}
+                          </span>
+                        )}
+                      </div>
+
+                      <h4 className="font-bold text-sm text-foreground">
+                        {item.title}
+                      </h4>
+
+                      <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="font-mono bg-secondary px-2 py-0.5 rounded text-[11px]">
+                          Interval: {item.interval_step}d
                         </span>
-                      )}
+                        <span>Last: {formatDate(item.last_reviewed_at)}</span>
+                      </div>
                     </div>
 
-                    <h4 className="font-bold text-sm text-foreground">
-                      {item.title}
-                    </h4>
-
-                    <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="font-mono bg-secondary px-2 py-0.5 rounded text-[11px]">
-                        Interval: {item.interval_step}d
-                      </span>
-                      <span>Last reviewed: {formatDate(item.last_reviewed_at)}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleMarkRevised(item.id)}
+                        className="flex-1 py-2 px-3 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Mark Revised</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteRevisionItem(item.id)}
+                        className="p-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-secondary cursor-pointer"
+                        title="Delete item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
-                  <button
-                    onClick={() => handleMarkRevised(item.id)}
-                    className="w-full py-2 px-3 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Mark Revised & Schedule Next Interval</span>
-                  </button>
+      {/* ===================== TAB 4: WEEKLY STUDY TIMETABLE ===================== */}
+      {activeTab === "timetable" && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleAddTimetableSlot}
+            className="p-4 rounded-2xl bg-card border shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-3 items-end"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <div>
+              <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Day</label>
+              <select
+                value={ttForm.day}
+                onChange={(e) => setTtForm({ ...ttForm, day: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold"
+                style={{ borderColor: "var(--border)" }}
+              >
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Time Slot</label>
+              <input
+                type="text"
+                value={ttForm.timeSlot}
+                onChange={(e) => setTtForm({ ...ttForm, timeSlot: e.target.value })}
+                placeholder="09:00 - 10:30"
+                className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Subject / Study Block</label>
+              <input
+                type="text"
+                required
+                value={ttForm.subject}
+                onChange={(e) => setTtForm({ ...ttForm, subject: e.target.value })}
+                placeholder="e.g., Operating Systems Revision or DSA Practice"
+                className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={ttForm.kind}
+                onChange={(e) => setTtForm({ ...ttForm, kind: e.target.value as "Lecture" | "Lab" | "Deep Work" })}
+                className="flex-1 px-2.5 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <option value="Deep Work">Deep Work</option>
+                <option value="Lecture">Lecture</option>
+                <option value="Lab">Lab</option>
+              </select>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl gradient-brand text-white font-bold text-xs shadow cursor-pointer shrink-0"
+              >
+                Add
+              </button>
+            </div>
+          </form>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => {
+              const slots = timetable.filter((s) => s.day === day);
+              return (
+                <div
+                  key={day}
+                  className="p-3.5 rounded-2xl bg-card border shadow-sm flex flex-col min-h-[190px] space-y-2.5"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: "var(--border)" }}>
+                    <span className="text-xs font-extrabold text-foreground">{day}</span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                      {slots.length}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 flex-1">
+                    {slots.length === 0 ? (
+                      <p className="text-[11px] text-muted-foreground italic text-center py-6">
+                        Free day
+                      </p>
+                    ) : (
+                      slots.map((slot) => (
+                        <div
+                          key={slot.id}
+                          className="p-2.5 rounded-xl border bg-background space-y-1 group relative"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={cn(
+                              "text-[9px] font-bold px-1.5 py-0.5 rounded uppercase",
+                              slot.kind === "Deep Work"
+                                ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                                : slot.kind === "Lab"
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            )}>
+                              {slot.kind}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTimetableSlot(slot.id)}
+                              className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              title="Remove slot"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="text-xs font-bold text-foreground line-clamp-2">
+                            {slot.subject}
+                          </div>
+                          <div className="text-[10px] font-mono text-muted-foreground">
+                            {slot.timeSlot}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               );
             })}
