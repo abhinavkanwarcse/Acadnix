@@ -16,6 +16,7 @@ interface AuthContextType {
   isLoading: boolean;
   isSupabaseLive: boolean;
   signIn: (email: string, password?: string) => Promise<{ error?: string }>;
+  signInDemo: () => Promise<void>;
   signUp: (
     email: string,
     password?: string,
@@ -26,7 +27,7 @@ interface AuthContextType {
       branch?: string;
       semester?: number;
     }
-  ) => Promise<{ error?: string }>;
+  ) => Promise<{ error?: string; requiresConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   updateProfile: (data: Partial<Profile>) => Promise<{ error?: string }>;
   deleteAccount: () => Promise<void>;
@@ -60,9 +61,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (prof) {
               setProfile(prof);
             }
+            void DataStore.syncWithRemote(session.user.id);
+          } else if (typeof document !== "undefined" && document.cookie.includes("acadnix_demo_mode=true")) {
+            const storedProfile = DataStore.getProfile();
+            setUser({ id: storedProfile.id, email: storedProfile.email });
+            setProfile(storedProfile);
           }
         } catch (err) {
           console.warn("Supabase auth session fetch failed, falling back to local session", err);
+          if (typeof document !== "undefined" && document.cookie.includes("acadnix_demo_mode=true")) {
+            const storedProfile = DataStore.getProfile();
+            setUser({ id: storedProfile.id, email: storedProfile.email });
+            setProfile(storedProfile);
+          }
         }
       } else {
         // Fallback to local persistent demo session
@@ -80,6 +91,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     if (isSupabaseLive && password) {
       try {
+        if (typeof document !== "undefined") {
+          document.cookie = "acadnix_demo_mode=; path=/; max-age=0; SameSite=Lax";
+        }
         const supabase = createClient();
         const { data, error } = await supabase.auth.signInWithPassword({
           email,
@@ -95,17 +109,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             .from("profiles")
             .select("*")
             .eq("id", data.user.id)
-            .single();
-          if (prof) setProfile(prof);
+            .maybeSingle();
+          if (prof) {
+            setProfile(prof);
+          } else {
+            const fallbackProf = DataStore.updateProfile({ id: data.user.id, email: data.user.email || email });
+            setProfile(fallbackProf);
+          }
+          void DataStore.syncWithRemote(data.user.id);
         }
         setIsLoading(false);
         return {};
-      } catch (err: any) {
+      } catch (err: unknown) {
         setIsLoading(false);
-        return { error: err.message || "Failed to sign in" };
+        return { error: err instanceof Error ? err.message : "Failed to sign in" };
       }
     } else {
       // Demo authentication simulation
+      if (typeof document !== "undefined") {
+        document.cookie = "acadnix_demo_mode=true; path=/; max-age=86400; SameSite=Lax";
+      }
       const current = DataStore.getProfile();
       const updated = DataStore.updateProfile({ email });
       setUser({ id: current.id, email });
@@ -113,6 +136,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       return {};
     }
+  };
+
+  const signInDemo = async () => {
+    setIsLoading(true);
+    if (typeof document !== "undefined") {
+      document.cookie = "acadnix_demo_mode=true; path=/; max-age=86400; SameSite=Lax";
+    }
+    const current = DataStore.getProfile();
+    const demoEmail = current.email || "student@acadnix.edu";
+    const updated = DataStore.updateProfile({ email: demoEmail });
+    setUser({ id: updated.id, email: demoEmail });
+    setProfile(updated);
+    setIsLoading(false);
   };
 
   const signUp = async (
@@ -129,7 +165,69 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     if (isSupabaseLive && password) {
       try {
+        if (typeof document !== "undefined") {
+          document.cookie = "acadnix_demo_mode=; path=/; max-age=0; SameSite=Lax";
+        }
         const supabase = createClient();
+
+        // Try server-side admin registration first to avoid Supabase free-tier email rate limits
+        const regRes = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            password,
+            full_name: metadata?.full_name || email.split("@")[0],
+            college: metadata?.college || "",
+            degree: metadata?.degree || "B.Tech",
+            branch: metadata?.branch || "",
+            semester: metadata?.semester || 1,
+          }),
+        });
+
+        if (regRes.status !== 501) {
+          const regData = await regRes.json();
+          if (!regRes.ok) {
+            setIsLoading(false);
+            return { error: regData.error || "Failed to create account" };
+          }
+          // Account created & confirmed on server — sign in immediately
+          const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+            email,
+            password,
+          });
+          if (signInError) {
+            setIsLoading(false);
+            return { error: signInError.message };
+          }
+          if (signInData.user) {
+            setUser({ id: signInData.user.id, email: signInData.user.email || email });
+            const { data: prof } = await supabase
+              .from("profiles")
+              .select("*")
+              .eq("id", signInData.user.id)
+              .maybeSingle();
+            if (prof) {
+              setProfile(prof);
+            } else {
+              const localProf = DataStore.updateProfile({
+                id: signInData.user.id,
+                email: signInData.user.email || email,
+                full_name: metadata?.full_name || email.split("@")[0],
+                college: metadata?.college || "",
+                degree: metadata?.degree || "B.Tech",
+                branch: metadata?.branch || "",
+                semester: metadata?.semester || 1,
+              });
+              setProfile(localProf);
+            }
+            void DataStore.syncWithRemote(signInData.user.id);
+          }
+          setIsLoading(false);
+          return {};
+        }
+
+        // Fallback to standard client signUp if service role key is not configured
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -145,19 +243,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         if (error) {
           setIsLoading(false);
+          if (error.message.toLowerCase().includes("rate limit")) {
+            return {
+              error:
+                "Supabase confirmation email rate limit exceeded. Please try again later or use Instant Demo Sign-In.",
+            };
+          }
           return { error: error.message };
         }
-        if (data.user) {
+        if (data.user && !data.session) {
+          // Email confirmation required by Supabase project settings
+          setIsLoading(false);
+          return { requiresConfirmation: true };
+        }
+        if (data.user && data.session) {
           setUser({ id: data.user.id, email: data.user.email || email });
+          const profilePayload = {
+            id: data.user.id,
+            email: data.user.email || email,
+            full_name: metadata?.full_name || email.split("@")[0],
+            college: metadata?.college || "",
+            degree: metadata?.degree || "B.Tech",
+            branch: metadata?.branch || "",
+            semester: metadata?.semester || 1,
+          };
+          await supabase.from("profiles").upsert(profilePayload);
+          const localProf = DataStore.updateProfile(profilePayload);
+          setProfile(localProf);
+          void DataStore.syncWithRemote(data.user.id);
         }
         setIsLoading(false);
         return {};
-      } catch (err: any) {
+      } catch (err: unknown) {
         setIsLoading(false);
-        return { error: err.message || "Failed to sign up" };
+        return { error: err instanceof Error ? err.message : "Failed to sign up" };
       }
     } else {
       // Demo registration
+      if (typeof document !== "undefined") {
+        document.cookie = "acadnix_demo_mode=true; path=/; max-age=86400; SameSite=Lax";
+      }
       const newProfile = DataStore.updateProfile({
         email,
         full_name: metadata?.full_name || email.split("@")[0],
@@ -174,6 +299,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    if (typeof document !== "undefined") {
+      document.cookie = "acadnix_demo_mode=; path=/; max-age=0; SameSite=Lax";
+    }
     if (isSupabaseLive) {
       try {
         const supabase = createClient();
@@ -195,8 +323,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .update({ ...data, updated_at: new Date().toISOString() })
           .eq("id", user.id);
         if (error) return { error: error.message };
-      } catch (err: any) {
-        return { error: err.message };
+      } catch (err: unknown) {
+        return { error: err instanceof Error ? err.message : "Failed to update profile" };
       }
     }
     const updated = DataStore.updateProfile(data);
@@ -205,6 +333,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteAccount = async () => {
+    if (typeof document !== "undefined") {
+      document.cookie = "acadnix_demo_mode=; path=/; max-age=0; SameSite=Lax";
+    }
     if (isSupabaseLive && user) {
       const supabase = createClient();
       await supabase.auth.signOut();
@@ -222,6 +353,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         isSupabaseLive,
         signIn,
+        signInDemo,
         signUp,
         signOut,
         updateProfile,
