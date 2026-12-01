@@ -2,8 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Sparkles, ArrowLeft, Mail, CheckCircle2, AlertCircle } from "lucide-react";
+import { ArrowLeft, Mail, CheckCircle2, AlertCircle } from "lucide-react";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { AcadnixLogo } from "@/components/brand/acadnix-logo";
+import { Hero3DBackground } from "@/components/landing/hero-3d-background";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -47,12 +49,14 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-background relative overflow-hidden">
-      <div className="w-full max-w-md bg-card border rounded-3xl p-6 sm:p-8 shadow-xl relative z-10" style={{ borderColor: "var(--border)" }}>
+      <Hero3DBackground />
+      <div className="w-full max-w-md bg-card/90 backdrop-blur-xl border border-indigo-500/25 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl gradient-brand flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 mb-3">
-            <Sparkles className="w-6 h-6" />
+          <div className="relative mb-3">
+            <div className="absolute -inset-1.5 rounded-2xl bg-gradient-to-r from-indigo-500/40 via-purple-500/40 to-cyan-400/40 blur-md" />
+            <AcadnixLogo size="lg" className="relative w-14 h-14 rounded-2xl" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-cyan-400 bg-clip-text text-transparent">
             Reset Password
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
