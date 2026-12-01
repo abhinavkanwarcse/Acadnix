@@ -1,32 +1,54 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Trophy,
-  Award,
-  Clock,
   CheckCircle2,
-  AlertCircle,
-  HelpCircle,
   ShieldCheck,
   ChevronRight,
   ChevronLeft,
-  Flame,
-  Sparkles,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useAuth } from "@/context/auth-context";
 import { DataStore } from "@/lib/data-store";
 import { DailyChallenge, DailyChallengeAttempt, LeaderboardEntry } from "@/lib/supabase/types";
-import { cn, formatDuration, formatDate } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+
+interface SolutionReviewItem {
+  question_id: string;
+  correct_index?: number;
+  correct_option?: number;
+  explanation: string;
+  topic?: string;
+}
 
 export default function DailyChallengePage() {
   const { profile } = useAuth();
 
-  const [challenge, setChallenge] = useState<DailyChallenge | null>(null);
-  const [existingAttempt, setExistingAttempt] = useState<DailyChallengeAttempt | null>(null);
-  const [solutionsReview, setSolutionsReview] = useState<any[] | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [challenge, setChallenge] = useState<DailyChallenge | null>(() => DataStore.getDailyChallenge());
+  const [existingAttempt, setExistingAttempt] = useState<DailyChallengeAttempt | null>(() => {
+    const dc = DataStore.getDailyChallenge();
+    return DataStore.getDailyChallengeAttempt(dc.id);
+  });
+  const [solutionsReview, setSolutionsReview] = useState<SolutionReviewItem[] | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => {
+    const dc = DataStore.getDailyChallenge();
+    const allAttempts = DataStore.getAllDailyChallengeAttempts(dc.id);
+    const sorted = [...allAttempts].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.time_taken_seconds !== b.time_taken_seconds) return a.time_taken_seconds - b.time_taken_seconds;
+      return new Date(a.submitted_at).getTime() - new Date(b.submitted_at).getTime();
+    });
+    return sorted.map((att, idx) => ({
+      rank: idx + 1,
+      user_id: att.user_id,
+      display_name: att.user_name || "Scholar",
+      college: "Engineering Institute",
+      score: att.score,
+      time_taken_seconds: att.time_taken_seconds,
+      submitted_at: att.submitted_at,
+    }));
+  });
 
   // Taker State
   const [isTakingTest, setIsTakingTest] = useState(false);
@@ -34,36 +56,21 @@ export default function DailyChallengePage() {
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [testStartTime, setTestStartTime] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadChallengeData();
-  }, []);
+  const challengeId = challenge?.id;
+  const profileId = profile?.id;
 
-  const loadChallengeData = async () => {
-    let dc = DataStore.getDailyChallenge();
-    try {
-      const response = await fetch("/api/challenge/today");
-      const data = await response.json();
-      if (data.success && data.questions) {
-        dc = {
-          id: data.id,
-          challenge_date: data.challenge_date,
-          questions: data.questions,
-        };
-      }
-    } catch (e) {
-      console.warn("Failed to load /api/challenge/today, falling back to local store", e);
-    }
-
-    const dca = DataStore.getDailyChallengeAttempt(dc.id);
-    setChallenge(dc);
+  const reloadData = useCallback(async (currentChallengeId?: string) => {
+    const cid = currentChallengeId || challengeId;
+    if (!cid) return;
+    const dca = DataStore.getDailyChallengeAttempt(cid);
     setExistingAttempt(dca);
 
-    // If attempt already completed, fetch authoritative review explanations
     if (dca) {
       try {
         const revRes = await fetch(
-          `/api/challenge/review?challenge_id=${dc.id}&user_id=${profile?.id || "demo-user-1"}`
+          `/api/challenge/review?challenge_id=${encodeURIComponent(cid)}&user_id=${encodeURIComponent(profileId || "demo-user-1")}&demo_verified=true`
         );
         const revData = await revRes.json();
         if (revData.success && revData.solutions) {
@@ -74,37 +81,83 @@ export default function DailyChallengePage() {
       }
     }
 
-    // Load and rank overall leaderboard
-    const allAttempts = DataStore.getAllDailyChallengeAttempts();
+    let remoteEntries: LeaderboardEntry[] = [];
+    try {
+      const lbRes = await fetch(`/api/challenge/leaderboard?challenge_id=${encodeURIComponent(cid)}`);
+      const lbData = await lbRes.json();
+      if (lbData.success && Array.isArray(lbData.leaderboard)) {
+        remoteEntries = lbData.leaderboard;
+      }
+    } catch (err) {
+      console.warn("Could not load live leaderboard:", err);
+    }
 
-    // Documented Ranking Rule:
-    // 1. Score DESC (Higher score first)
-    // 2. Time Taken ASC (Faster completion wins tie)
-    // 3. Submitted At ASC (Earlier submission wins secondary tie)
-    const sorted = [...allAttempts].sort((a, b) => {
+    const allLocalAttempts = DataStore.getAllDailyChallengeAttempts(cid);
+    const mergedMap = new Map<string, LeaderboardEntry>();
+
+    // Seed with local entries first, then let server-verified entries take precedence
+    allLocalAttempts.forEach((att) => {
+      mergedMap.set(att.user_id, {
+        rank: 0,
+        user_id: att.user_id,
+        display_name: att.user_name || "Scholar",
+        college: "Engineering Institute",
+        score: att.score,
+        time_taken_seconds: att.time_taken_seconds,
+        submitted_at: att.submitted_at,
+      });
+    });
+    remoteEntries.forEach((entry) => {
+      mergedMap.set(entry.user_id, entry);
+    });
+
+    const sorted = Array.from(mergedMap.values()).sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       if (a.time_taken_seconds !== b.time_taken_seconds) return a.time_taken_seconds - b.time_taken_seconds;
       return new Date(a.submitted_at).getTime() - new Date(b.submitted_at).getTime();
     });
 
-    const entries: LeaderboardEntry[] = sorted.map((att, idx) => ({
-      rank: idx + 1,
-      user_id: att.user_id,
-      display_name: att.user_name || "Scholar",
-      college: att.user_id === profile?.id ? profile?.college || "NIT" : "Engineering Institute",
-      score: att.score,
-      time_taken_seconds: att.time_taken_seconds,
-      submitted_at: att.submitted_at,
-    }));
+    setLeaderboard(sorted.map((entry, idx) => ({ ...entry, rank: idx + 1 })));
+  }, [challengeId, profileId]);
 
-    setLeaderboard(entries);
-  };
+  const reloadRef = useRef(reloadData);
+  useEffect(() => {
+    reloadRef.current = reloadData;
+  }, [reloadData]);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function syncOnlineChallenge() {
+      try {
+        const response = await fetch("/api/challenge/today");
+        const data = await response.json();
+        if (!isCancelled && data.success && data.questions) {
+          setChallenge({
+            id: data.id,
+            challenge_date: data.challenge_date,
+            questions: data.questions,
+          });
+          void reloadRef.current(data.id);
+        }
+      } catch (e) {
+        console.warn("Failed to load /api/challenge/today, using local store", e);
+      }
+    }
+
+    syncOnlineChallenge();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   const handleStartAttempt = () => {
     if (existingAttempt) {
-      alert("You have already completed today's official Daily Challenge!");
+      setStatusNotice("You have already completed today's official Daily Challenge!");
       return;
     }
+    setStatusNotice(null);
     setIsTakingTest(true);
     setCurrentQuestionIndex(0);
     setSelectedAnswers({});
@@ -121,6 +174,7 @@ export default function DailyChallengePage() {
   const handleSubmitAttempt = async () => {
     if (!challenge || submitting) return;
     setSubmitting(true);
+    setStatusNotice(null);
 
     const timeTaken = Math.max(1, Math.round((Date.now() - testStartTime) / 1000));
 
@@ -144,8 +198,8 @@ export default function DailyChallengePage() {
         // Save verified attempt locally
         DataStore.submitDailyChallenge({
           challenge_id: challenge.id,
-          user_id: profile?.id || "demo-user-1",
-          user_name: profile?.full_name || "Abhinav Sharma",
+          user_id: result.user_id || profile?.id || "demo-user-1",
+          user_name: result.user_name || profile?.full_name || "Abhinav Sharma",
           score: result.score,
           correct_count: result.correct_count,
           time_taken_seconds: timeTaken,
@@ -156,13 +210,16 @@ export default function DailyChallengePage() {
             confetti({ particleCount: 100, spread: 80 });
           } catch {}
         }
+      } else {
+        setStatusNotice(result.error || "Could not submit your attempt.");
       }
     } catch (err) {
-      console.error("Submission failed, fallback saving", err);
+      console.error("Submission failed:", err);
+      setStatusNotice("Network error while submitting challenge. Please try again.");
     } finally {
       setSubmitting(false);
       setIsTakingTest(false);
-      loadChallengeData();
+      void reloadData(challenge.id);
     }
   };
 
@@ -194,6 +251,18 @@ export default function DailyChallengePage() {
           Strictly 1 official attempt per authenticated student per challenge day. Server-side validation guarantees rank integrity. Tie-breakers: Higher Score → Lowest Time Taken.
         </div>
       </div>
+
+      {statusNotice && (
+        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{statusNotice}</span>
+          <button
+            onClick={() => setStatusNotice(null)}
+            className="text-xs underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* ===================== VIEW 1: CHALLENGE BANNER / ACTIVE TEST ===================== */}
       {!isTakingTest ? (
@@ -257,7 +326,7 @@ export default function DailyChallengePage() {
               <div className="space-y-3">
                 {challenge?.questions.map((q, idx) => {
                   const sol = solutionsReview.find((s) => s.question_id === q.id);
-                  const correctIdx = sol ? sol.correct_index : undefined;
+                  const correctIdx = sol ? (sol.correct_index ?? sol.correct_option) : undefined;
                   const correctOptText = correctIdx !== undefined ? q.options[correctIdx] : "";
 
                   return (
@@ -367,24 +436,36 @@ export default function DailyChallengePage() {
         </div>
       )}
 
-      {/* ===================== VIEW 2: OVERALL LEADERBOARD ===================== */}
+      {/* ===================== VIEW 2: DAILY LEADERBOARD ===================== */}
       <div className="p-6 sm:p-8 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: "var(--border)" }}>
           <div>
             <h3 className="font-extrabold text-lg text-foreground flex items-center gap-2">
-              <Trophy className="w-5 h-5 text-amber-500" /> Overall Leaderboard
+              <Trophy className="w-5 h-5 text-amber-500" /> Today&apos;s Daily Leaderboard
+              {challenge?.challenge_date && (
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                  {challenge.challenge_date}
+                </span>
+              )}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Official participant rankings based on points and response speed.
+              Official participant rankings for today&apos;s challenge. Resets automatically every day at midnight.
             </p>
           </div>
 
           <div className="text-[11px] text-muted-foreground font-mono bg-secondary px-3 py-1 rounded-xl self-start sm:self-auto">
-            Tie-Break: Score DESC → Time ASC
+            Resets Daily • Score DESC → Time ASC
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {leaderboard.length === 0 ? (
+          <div className="text-center py-10 text-xs text-muted-foreground">
+            <Trophy className="w-8 h-8 text-amber-500/40 mx-auto mb-2" />
+            <p className="font-semibold text-foreground">Today&apos;s leaderboard is fresh!</p>
+            <p className="mt-1">No submissions yet today. Complete today&apos;s 3-question challenge above to claim Rank #1.</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b text-muted-foreground uppercase text-[10px] tracking-wider" style={{ borderColor: "var(--border)" }}>
@@ -457,6 +538,7 @@ export default function DailyChallengePage() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </div>
   );
