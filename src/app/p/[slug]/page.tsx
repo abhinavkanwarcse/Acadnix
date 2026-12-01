@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
 import { Portfolio, Profile } from "@/lib/supabase/types";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 export default function PublicPortfolioPage() {
   return (
@@ -41,15 +42,48 @@ function PublicPortfolioContent() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Look up portfolio by slug
-    const p = DataStore.getPortfolio();
-    const prof = DataStore.getProfile();
+    let active = true;
 
-    if (p && (p.slug === slug || slug === "abhinav-sharma")) {
-      setPortfolio(p);
-      setProfile(prof);
+    async function loadPublicPortfolio() {
+      if (isSupabaseConfigured()) {
+        try {
+          const supabase = createClient();
+          const { data: p } = await supabase
+            .from("portfolios")
+            .select("*, profiles(*)")
+            .eq("slug", slug)
+            .eq("is_public", true)
+            .maybeSingle();
+
+          if (active && p) {
+            setPortfolio(p as Portfolio);
+            setProfile(p.profiles as Profile);
+            setLoading(false);
+            return;
+          }
+        } catch (err: unknown) {
+          console.warn("Failed to query public portfolio from Supabase:", err);
+        }
+      }
+
+      // Local persistent fallback
+      const p = DataStore.getPortfolio();
+      const prof = DataStore.getProfile();
+
+      if (active) {
+        if (p && (p.slug === slug || slug === "abhinav-sharma")) {
+          setPortfolio(p);
+          setProfile(prof);
+        }
+        setLoading(false);
+      }
     }
-    setLoading(false);
+
+    loadPublicPortfolio();
+
+    return () => {
+      active = false;
+    };
   }, [slug]);
 
   if (loading) {
