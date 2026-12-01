@@ -4,16 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import {
   BrainCircuit,
-  Clock,
-  RotateCcw,
   CheckCircle2,
-  XCircle,
   ChevronLeft,
-  ChevronRight,
   Award,
   Sparkles,
   Shuffle,
-  BookOpen,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { DataStore } from "@/lib/data-store";
@@ -197,6 +192,7 @@ export default function QuizChallengePage() {
     <div className="space-y-6 max-w-3xl mx-auto pb-12">
       <Link
         href="/games"
+        prefetch={false}
         className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-medium"
       >
         <ChevronLeft className="w-4 h-4" /> Back to Games Arena
@@ -248,7 +244,7 @@ export default function QuizChallengePage() {
               </label>
               <select
                 value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as any)}
+                onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
                 className="w-full px-3.5 py-2.5 rounded-xl border bg-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 style={{ borderColor: "var(--border)" }}
               >
