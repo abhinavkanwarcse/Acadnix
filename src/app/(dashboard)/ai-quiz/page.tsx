@@ -1,23 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BrainCircuit,
   Sparkles,
-  Play,
   RotateCcw,
   CheckCircle2,
   XCircle,
-  HelpCircle,
-  Clock,
   ChevronRight,
   ChevronLeft,
   Trophy,
   Award,
   AlertCircle,
-  BookOpen,
+  X,
 } from "lucide-react";
 import { QuizQuestion } from "@/lib/supabase/types";
+import { DataStore } from "@/lib/data-store";
 import { cn } from "@/lib/utils";
 
 interface QuizAttemptSummary {
@@ -29,13 +28,33 @@ interface QuizAttemptSummary {
 }
 
 export default function AiQuizPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[60vh] flex items-center justify-center">
+          <Sparkles className="w-8 h-8 text-indigo-600 animate-pulse" />
+        </div>
+      }
+    >
+      <AiQuizContent />
+    </Suspense>
+  );
+}
+
+function AiQuizContent() {
+  const searchParams = useSearchParams();
+  const paramSubject = searchParams.get("subject");
+
   // Generator Form
-  const [topic, setTopic] = useState("Operating Systems: Concurrency & Synchronization");
-  const [subject, setSubject] = useState("Computer Science");
+  const [topic, setTopic] = useState(
+    paramSubject ? `${paramSubject}: Core Concepts & Edge Cases` : "Operating Systems: Concurrency & Synchronization"
+  );
+  const [subject, setSubject] = useState(paramSubject || "Computer Science");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [questionCount, setQuestionCount] = useState<number>(5);
   const [model, setModel] = useState<string>("auto");
   const [sourceMaterial, setSourceMaterial] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Quiz Engine State
   const [quizState, setQuizState] = useState<"setup" | "generating" | "active" | "results">("setup");
@@ -51,27 +70,22 @@ export default function AiQuizPage() {
   }>({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({});
-  const [pastAttempts, setPastAttempts] = useState<QuizAttemptSummary[]>([
-    {
-      topic: "Data Structures: AVL Trees",
+  const [pastAttempts, setPastAttempts] = useState<QuizAttemptSummary[]>(() => {
+    if (typeof window === "undefined") return [];
+    return DataStore.getQuizAttempts().map((a) => ({
+      topic: a.quiz_title || "Practice Quiz",
       difficulty: "medium",
-      score: 4,
-      total: 5,
-      date: "Earlier today",
-    },
-    {
-      topic: "DBMS: Normalization & 3NF",
-      difficulty: "hard",
-      score: 3,
-      total: 5,
-      date: "Yesterday",
-    },
-  ]);
+      score: a.score,
+      total: a.total_questions,
+      date: new Date(a.completed_at).toLocaleDateString([], { month: "short", day: "numeric" }),
+    }));
+  });
 
   const handleGenerateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!topic.trim()) return;
 
+    setErrorMessage(null);
     setQuizState("generating");
     try {
       const response = await fetch("/api/ai/quiz", {
@@ -103,11 +117,11 @@ export default function AiQuizPage() {
         setSelectedAnswers({});
         setQuizState("active");
       } else {
-        alert("Could not generate quiz for this topic. Please try another query.");
+        setErrorMessage("Could not generate quiz for this topic. Please try rephrasing or selecting another topic.");
         setQuizState("setup");
       }
-    } catch (err) {
-      alert("Failed to communicate with the quiz generation service.");
+    } catch {
+      setErrorMessage("Failed to communicate with the quiz generation service. Please check your connection and try again.");
       setQuizState("setup");
     }
   };
@@ -147,6 +161,15 @@ export default function AiQuizPage() {
       date: "Just now",
     };
 
+    DataStore.saveQuizAttempt({
+      quiz_id: `quiz-${Date.now()}`,
+      quiz_title: topic,
+      score: finalScore,
+      total_questions: questions.length,
+      time_taken_seconds: 60,
+      answers: {},
+    });
+
     setPastAttempts([newAttempt, ...pastAttempts]);
     setQuizState("results");
   };
@@ -168,6 +191,21 @@ export default function AiQuizPage() {
           Generate custom topic-specific multiple-choice assessments with immediate detailed explanations.
         </p>
       </div>
+
+      {errorMessage && (
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            onClick={() => setErrorMessage(null)}
+            className="p-1 rounded-lg hover:bg-rose-500/20 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* ===================== VIEW 1: SETUP & GENERATOR ===================== */}
       {quizState === "setup" && (
@@ -214,7 +252,7 @@ export default function AiQuizPage() {
                   </label>
                   <select
                     value={difficulty}
-                    onChange={(e) => setDifficulty(e.target.value as any)}
+                    onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
                     className="w-full px-3 py-2.5 rounded-xl border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     style={{ borderColor: "var(--border)" }}
                   >
@@ -231,7 +269,7 @@ export default function AiQuizPage() {
                 </label>
                 <select
                   value={model}
-                  onChange={(e) => setModel(e.target.value as any)}
+                  onChange={(e) => setModel(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl border bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   style={{ borderColor: "var(--border)" }}
                 >
