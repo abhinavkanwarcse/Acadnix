@@ -1,12 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   MessageSquare,
   Send,
   CheckCircle2,
-  AlertCircle,
-  HelpCircle,
   Bug,
   Sparkles,
   BookOpen,
@@ -19,7 +17,7 @@ import { cn, formatDate } from "@/lib/utils";
 
 export default function FeedbackPage() {
   const { profile } = useAuth();
-  const [feedbackList, setFeedbackList] = useState<Feedback[]>([]);
+  const [feedbackList, setFeedbackList] = useState<Feedback[]>(() => DataStore.getFeedback());
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -28,10 +26,6 @@ export default function FeedbackPage() {
     subject: "",
     message: "",
   });
-
-  useEffect(() => {
-    loadFeedback();
-  }, []);
 
   const loadFeedback = () => {
     const list = DataStore.getFeedback();
@@ -62,7 +56,7 @@ export default function FeedbackPage() {
     setTimeout(() => setSubmitted(false), 4000);
   };
 
-  const categoryIcons: Record<string, any> = {
+  const categoryIcons: Record<string, React.ElementType> = {
     bug: Bug,
     feature_request: Sparkles,
     academic_content: BookOpen,
@@ -115,7 +109,7 @@ export default function FeedbackPage() {
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setForm({ ...form, category: c.id as any })}
+                  onClick={() => setForm({ ...form, category: c.id as "bug" | "feature_request" | "academic_content" | "general" })}
                   className={cn(
                     "py-2.5 px-3 rounded-xl border text-xs font-semibold text-center transition-all",
                     form.category === c.id
