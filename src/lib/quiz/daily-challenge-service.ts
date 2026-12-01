@@ -157,6 +157,10 @@ async function internalGetOrCreateDailyChallenge(
         .eq("challenge_date", targetDate)
         .maybeSingle();
 
+      if (selectError) {
+        console.warn("Supabase check daily_challenges warning:", selectError.message);
+      }
+
       if (existing) {
         return {
           id: existing.id,
@@ -189,6 +193,10 @@ async function internalGetOrCreateDailyChallenge(
         })
         .select("id, challenge_date, questions, created_at")
         .maybeSingle();
+
+      if (insertError) {
+        console.warn("Supabase insert daily_challenges warning:", insertError.message);
+      }
 
       // If race condition occurred, retrieve the already-inserted record
       let challengeId = insertedChallenge?.id;
@@ -230,8 +238,8 @@ async function internalGetOrCreateDailyChallenge(
         created_at: createdAt,
         is_new: Boolean(insertedChallenge),
       };
-    } catch (err: any) {
-      console.warn("Supabase Daily Challenge fetch/create error:", err.message);
+    } catch (err: unknown) {
+      console.warn("Supabase Daily Challenge fetch/create error:", err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -367,6 +375,10 @@ export async function evaluateDailyChallengeAttempt(params: {
         .select("question_id, correct_index, explanation")
         .eq("challenge_id", challenge_id);
 
+      if (solError) {
+        console.warn("Supabase fetch solutions warning:", solError.message);
+      }
+
       let correctCount = 0;
       const totalQuestions = solutions && solutions.length > 0 ? solutions.length : 3;
 
@@ -409,8 +421,8 @@ export async function evaluateDailyChallengeAttempt(params: {
         time_taken_seconds,
         submitted_at: submittedAt,
       };
-    } catch (err: any) {
-      console.warn("Supabase evaluate attempt fallback:", err.message);
+    } catch (err: unknown) {
+      console.warn("Supabase evaluate attempt fallback:", err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -474,16 +486,17 @@ export async function evaluateDailyChallengeAttempt(params: {
 export async function getDailyChallengeReview(params: {
   challenge_id: string;
   user_id: string;
+  demo_verified?: boolean;
 }): Promise<{
   solutions?: SolutionKey[];
   error?: string;
 }> {
-  const { challenge_id, user_id } = params;
+  const { challenge_id, user_id, demo_verified } = params;
   const supabase = getSupabaseAdmin();
 
   if (supabase) {
     try {
-      // 1. Verify user completed the attempt
+      // 1. Verify user completed the attempt in Supabase
       const { data: attempt } = await supabase
         .from("daily_challenge_attempts")
         .select("id")
@@ -491,31 +504,36 @@ export async function getDailyChallengeReview(params: {
         .eq("user_id", user_id)
         .maybeSingle();
 
-      if (!attempt) {
-        return {
-          error: "Access denied: You must submit your attempt before viewing answers",
-        };
+      if (attempt) {
+        // 2. Fetch solutions from Supabase
+        const { data: solutions } = await supabase
+          .from("daily_challenge_solutions")
+          .select("question_id, correct_index, explanation")
+          .eq("challenge_id", challenge_id);
+
+        if (solutions && solutions.length > 0) {
+          return {
+            solutions: solutions as SolutionKey[],
+          };
+        }
+        // Fallback to in-memory solutions if DB solutions table wasn't populated
+        for (const c of memoryChallenges.values()) {
+          if (c.id === challenge_id) {
+            return { solutions: c.solutions };
+          }
+        }
+        return { solutions: canonicalSolutions };
       }
-
-      // 2. Fetch solutions
-      const { data: solutions } = await supabase
-        .from("daily_challenge_solutions")
-        .select("question_id, correct_index, explanation")
-        .eq("challenge_id", challenge_id);
-
-      return {
-        solutions: (solutions as SolutionKey[]) || canonicalSolutions,
-      };
-    } catch (err: any) {
-      console.warn("Supabase getDailyChallengeReview error:", err.message);
+    } catch (err: unknown) {
+      console.warn("Supabase getDailyChallengeReview error:", err instanceof Error ? err.message : String(err));
     }
   }
 
-  // In-memory verification
+  // In-memory verification (or demo client verification after dev server HMR)
   const attempt = memoryAttempts.find(
     (a) => a.challenge_id === challenge_id && a.user_id === user_id
   );
-  if (!attempt) {
+  if (!attempt && !(demo_verified && user_id === "demo-user-1")) {
     return {
       error: "Access denied: You must submit your attempt before viewing answers",
     };
@@ -528,4 +546,77 @@ export async function getDailyChallengeReview(params: {
   }
 
   return { solutions: canonicalSolutions };
+}
+
+export interface ServerLeaderboardRow {
+  rank: number;
+  user_id: string;
+  display_name: string;
+  college: string;
+  score: number;
+  time_taken_seconds: number;
+  submitted_at: string;
+}
+
+/**
+ * Fetch the verified leaderboard for a given challenge (or today's challenge).
+ * Sorted by Score DESC -> Time Taken ASC -> Submission Time ASC.
+ */
+export async function getDailyChallengeLeaderboard(
+  challengeId?: string
+): Promise<ServerLeaderboardRow[]> {
+  const supabase = getSupabaseAdmin();
+  const targetChallengeId =
+    challengeId || (await getOrCreateDailyChallenge(getTodayDateString())).id;
+
+  if (supabase && targetChallengeId) {
+    try {
+      const { data, error } = await supabase
+        .from("daily_challenge_attempts")
+        .select("user_id, user_name, score, time_taken_seconds, submitted_at")
+        .eq("challenge_id", targetChallengeId)
+        .order("score", { ascending: false })
+        .order("time_taken_seconds", { ascending: true })
+        .order("submitted_at", { ascending: true })
+        .limit(50);
+
+      if (!error && data && data.length > 0) {
+        return data.map((row, idx) => ({
+          rank: idx + 1,
+          user_id: row.user_id,
+          display_name: row.user_name || "Scholar",
+          college: "Acadnix Scholar",
+          score: row.score,
+          time_taken_seconds: row.time_taken_seconds,
+          submitted_at: row.submitted_at,
+        }));
+      }
+    } catch (err: unknown) {
+      console.warn(
+        "Supabase getDailyChallengeLeaderboard error:",
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+
+  // In-memory fallback strictly scoped to today's challenge (resets daily)
+  const filtered = memoryAttempts.filter((a) => a.challenge_id === targetChallengeId);
+
+  const sorted = [...filtered].sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.time_taken_seconds !== b.time_taken_seconds) {
+      return a.time_taken_seconds - b.time_taken_seconds;
+    }
+    return new Date(a.submitted_at).getTime() - new Date(b.submitted_at).getTime();
+  });
+
+  return sorted.slice(0, 50).map((att, idx) => ({
+    rank: idx + 1,
+    user_id: att.user_id,
+    display_name: att.user_name || "Scholar",
+    college: "Acadnix Scholar",
+    score: att.score,
+    time_taken_seconds: att.time_taken_seconds,
+    submitted_at: att.submitted_at,
+  }));
 }
