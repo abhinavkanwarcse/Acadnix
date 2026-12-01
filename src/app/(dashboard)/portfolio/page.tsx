@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   UserCheck,
@@ -8,33 +8,31 @@ import {
   Globe,
   Share2,
   ExternalLink,
-  Plus,
   Trash2,
   Sparkles,
   CheckCircle2,
   Lock,
-  Layers,
-  GraduationCap,
   FolderGit2,
   Award,
+  GraduationCap,
+  Link2,
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
-import { Portfolio } from "@/lib/supabase/types";
-import { cn } from "@/lib/utils";
+import { Portfolio, PortfolioProject } from "@/lib/supabase/types";
 
 export default function PortfolioBuilderPage() {
-  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [portfolio, setPortfolio] = useState<Portfolio>(() => DataStore.getPortfolio());
   const [saved, setSaved] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Form State
-  const [slug, setSlug] = useState("");
-  const [isPublic, setIsPublic] = useState(false);
-  const [headline, setHeadline] = useState("");
-  const [bio, setBio] = useState("");
+  const [slug, setSlug] = useState(() => portfolio.slug);
+  const [isPublic, setIsPublic] = useState(() => portfolio.is_public);
+  const [headline, setHeadline] = useState(() => portfolio.headline);
+  const [bio, setBio] = useState(() => portfolio.bio);
 
   // Projects State
-  const [projects, setProjects] = useState<any[]>([]);
+  const [projects, setProjects] = useState<PortfolioProject[]>(() => portfolio.projects || []);
   const [newProject, setNewProject] = useState({
     title: "",
     description: "",
@@ -43,21 +41,35 @@ export default function PortfolioBuilderPage() {
     live_url: "",
   });
 
-  // Skills
-  const [skillsText, setSkillsText] = useState("");
+  // Achievements State
+  const [achievements, setAchievements] = useState<Array<{ title: string; date: string; description: string }>>(
+    () => portfolio.achievements || []
+  );
+  const [newAchievement, setNewAchievement] = useState({
+    title: "",
+    date: "",
+    description: "",
+  });
 
-  useEffect(() => {
-    const p = DataStore.getPortfolio();
-    setPortfolio(p);
-    setSlug(p.slug);
-    setIsPublic(p.is_public);
-    setHeadline(p.headline);
-    setBio(p.bio);
-    setProjects(p.projects || []);
-    // Flatten skills to comma string
-    const allSkills = p.skills.flatMap((s) => s.items).join(", ");
-    setSkillsText(allSkills);
-  }, []);
+  // Education & Social Links State
+  const [educationList, setEducationList] = useState<
+    Array<{ institution: string; degree: string; field: string; start_year: string; end_year: string; score: string }>
+  >(() =>
+    portfolio.education && portfolio.education.length > 0
+      ? portfolio.education
+      : [{ institution: "", degree: "B.Tech", field: "Computer Science", start_year: "2023", end_year: "2027", score: "" }]
+  );
+
+  const [socialLinks, setSocialLinks] = useState({
+    github: portfolio.social_links?.github || "",
+    linkedin: portfolio.social_links?.linkedin || "",
+    portfolio_website: portfolio.social_links?.portfolio_website || "",
+  });
+
+  // Skills
+  const [skillsText, setSkillsText] = useState(() =>
+    portfolio.skills.flatMap((s) => s.items).join(", ")
+  );
 
   const handleSavePortfolio = (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,12 +83,36 @@ export default function PortfolioBuilderPage() {
       headline,
       bio,
       projects,
+      achievements,
+      education: educationList.filter((edu) => edu.institution.trim() !== ""),
+      social_links: {
+        github: socialLinks.github.trim() || undefined,
+        linkedin: socialLinks.linkedin.trim() || undefined,
+        portfolio_website: socialLinks.portfolio_website.trim() || undefined,
+      },
       skills: [{ category: "Core Technologies", items }],
     });
 
     setPortfolio(updated);
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
+  };
+
+  const handleAddAchievement = () => {
+    if (!newAchievement.title) return;
+    setAchievements([
+      ...achievements,
+      {
+        title: newAchievement.title,
+        date: newAchievement.date || new Date().getFullYear().toString(),
+        description: newAchievement.description,
+      },
+    ]);
+    setNewAchievement({ title: "", date: "", description: "" });
+  };
+
+  const handleRemoveAchievement = (idx: number) => {
+    setAchievements(achievements.filter((_, i) => i !== idx));
   };
 
   const handleAddProject = () => {
@@ -352,6 +388,233 @@ export default function PortfolioBuilderPage() {
             >
               Add Project to List
             </button>
+          </div>
+        </div>
+
+        {/* Achievements & Certifications Section */}
+        <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
+          <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+            <Award className="w-4 h-4 text-amber-500" /> Achievements, Hackathons &amp; Certifications
+          </h3>
+
+          <div className="space-y-3">
+            {achievements.map((ach, idx) => (
+              <div
+                key={idx}
+                className="p-4 rounded-2xl border bg-background flex items-start justify-between gap-3"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-bold text-sm text-foreground">{ach.title}</h4>
+                    {ach.date && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-secondary text-muted-foreground">
+                        {ach.date}
+                      </span>
+                    )}
+                  </div>
+                  {ach.description && (
+                    <p className="text-xs text-muted-foreground mt-1">{ach.description}</p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleRemoveAchievement(idx)}
+                  className="p-1 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-secondary/30 border border-dashed space-y-3" style={{ borderColor: "var(--border)" }}>
+            <span className="text-xs font-bold text-foreground block">
+              + Add Achievement or Certification
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Achievement Title (e.g., LeetCode Knight)"
+                value={newAchievement.title}
+                onChange={(e) => setNewAchievement({ ...newAchievement, title: e.target.value })}
+                className="sm:col-span-2 px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                style={{ borderColor: "var(--border)" }}
+              />
+              <input
+                type="text"
+                placeholder="Year / Date (e.g., 2025)"
+                value={newAchievement.date}
+                onChange={(e) => setNewAchievement({ ...newAchievement, date: e.target.value })}
+                className="px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
+            <input
+              type="text"
+              placeholder="Brief description or rank details..."
+              value={newAchievement.description}
+              onChange={(e) => setNewAchievement({ ...newAchievement, description: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              style={{ borderColor: "var(--border)" }}
+            />
+            <button
+              type="button"
+              onClick={handleAddAchievement}
+              className="px-4 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs transition-colors cursor-pointer"
+            >
+              Add Achievement
+            </button>
+          </div>
+        </div>
+
+        {/* Education & Academic Credentials */}
+        <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
+          <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-indigo-600" /> Education &amp; Academic Credentials
+          </h3>
+
+          {educationList.map((edu, idx) => (
+            <div key={idx} className="p-4 rounded-2xl border bg-background space-y-3" style={{ borderColor: "var(--border)" }}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Institution</label>
+                  <input
+                    type="text"
+                    placeholder="e.g., National Institute of Technology"
+                    value={edu.institution}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], institution: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">CGPA / Score</label>
+                  <input
+                    type="text"
+                    placeholder="e.g., 8.9 CGPA"
+                    value={edu.score}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], score: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Degree</label>
+                  <input
+                    type="text"
+                    placeholder="B.Tech"
+                    value={edu.degree}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], degree: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+                <div className="sm:col-span-1">
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Field of Study</label>
+                  <input
+                    type="text"
+                    placeholder="Computer Science"
+                    value={edu.field}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], field: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Start Year</label>
+                  <input
+                    type="text"
+                    placeholder="2023"
+                    value={edu.start_year}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], start_year: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">End Year</label>
+                  <input
+                    type="text"
+                    placeholder="2027"
+                    value={edu.end_year}
+                    onChange={(e) => {
+                      const next = [...educationList];
+                      next[idx] = { ...next[idx], end_year: e.target.value };
+                      setEducationList(next);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    style={{ borderColor: "var(--border)" }}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Social & Developer Links */}
+        <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
+          <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-indigo-600" /> Social &amp; Developer Links
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">GitHub URL</label>
+              <input
+                type="url"
+                placeholder="https://github.com/username"
+                value={socialLinks.github}
+                onChange={(e) => setSocialLinks({ ...socialLinks, github: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">LinkedIn URL</label>
+              <input
+                type="url"
+                placeholder="https://linkedin.com/in/username"
+                value={socialLinks.linkedin}
+                onChange={(e) => setSocialLinks({ ...socialLinks, linkedin: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">Personal Website</label>
+              <input
+                type="url"
+                placeholder="https://yoursite.dev"
+                value={socialLinks.portfolio_website}
+                onChange={(e) => setSocialLinks({ ...socialLinks, portfolio_website: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border bg-background text-foreground text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                style={{ borderColor: "var(--border)" }}
+              />
+            </div>
           </div>
         </div>
 
