@@ -10,25 +10,32 @@ export default function ForgotPasswordPage() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isSupabaseLive = isSupabaseConfigured();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    if (isSupabaseConfigured()) {
+    if (isSupabaseLive) {
       try {
         const supabase = createClient();
         const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/update-password`,
+          redirectTo: `${window.location.origin}/auth/callback?next=/update-password`,
         });
         if (resetErr) {
-          setError(resetErr.message);
+          if (resetErr.message.toLowerCase().includes("rate limit")) {
+            setError(
+              "Supabase free-tier email rate limit exceeded (2 emails/hour). Please wait and try again, configure custom SMTP in Supabase, or use Instant Demo Sign-In."
+            );
+          } else {
+            setError(resetErr.message);
+          }
           setLoading(false);
           return;
         }
-      } catch (err: any) {
-        setError(err.message || "Failed to send reset link");
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to send reset link");
         setLoading(false);
         return;
       }
@@ -62,6 +69,16 @@ export default function ForgotPasswordPage() {
             <p className="text-xs text-muted-foreground">
               If an account exists for <strong>{email}</strong>, we have sent instructions to reset your password.
             </p>
+            {!isSupabaseLive && (
+              <div className="pt-1">
+                <Link
+                  href="/update-password"
+                  className="inline-block px-4 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95"
+                >
+                  Continue to Set New Password (Demo Mode)
+                </Link>
+              </div>
+            )}
             <Link
               href="/login"
               className="inline-block mt-2 text-xs font-semibold text-indigo-600 hover:text-indigo-500"
