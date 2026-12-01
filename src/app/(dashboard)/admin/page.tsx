@@ -1,17 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ShieldAlert,
-  Users,
   GraduationCap,
   CalendarCheck,
   Trophy,
   MessageSquare,
-  CheckCircle2,
-  Clock,
-  Sparkles,
   Lock,
   ArrowRight,
   Save,
@@ -23,14 +19,10 @@ import { cn, formatDate } from "@/lib/utils";
 
 export default function AdminDashboardPage() {
   const { profile } = useAuth();
-  const [feedbackList, setFeedbackList] = useState<Feedback[]>([]);
+  const [feedbackList, setFeedbackList] = useState<Feedback[]>(() => DataStore.getFeedback());
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState<"new" | "reviewed" | "resolved">("new");
   const [adminNote, setAdminNote] = useState("");
-
-  useEffect(() => {
-    loadFeedback();
-  }, []);
 
   const loadFeedback = () => {
     setFeedbackList(DataStore.getFeedback());
@@ -210,7 +202,7 @@ export default function AdminDashboardPage() {
                       </label>
                       <select
                         value={editStatus}
-                        onChange={(e) => setEditStatus(e.target.value as any)}
+                        onChange={(e) => setEditStatus(e.target.value as "new" | "reviewed" | "resolved")}
                         className="w-full px-3 py-2 rounded-xl border bg-background text-foreground text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         style={{ borderColor: "var(--border)" }}
                       >
