@@ -1,16 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Sparkles, ArrowRight, Eye, EyeOff, AlertCircle, CheckCircle } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Sparkles, ArrowRight, Eye, EyeOff, AlertCircle } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 
 export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+          <Sparkles className="w-8 h-8 text-indigo-600 animate-pulse" />
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
+  );
+}
+
+function LoginContent() {
   const router = useRouter();
-  const { signIn, isSupabaseLive } = useAuth();
-  const [email, setEmail] = useState("student@acadnix.edu");
-  const [password, setPassword] = useState("acadnix-pass-2026");
+  const searchParams = useSearchParams();
+  const redirectTo = searchParams.get("redirect") || "/dashboard";
+  const { signIn, signInDemo } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,20 +36,33 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
 
-    const res = await signIn(email, password);
-    if (res?.error) {
-      setError(res.error);
+    try {
+      const res = await signIn(email, password);
+      if (res?.error) {
+        setError(res.error);
+      } else {
+        router.refresh();
+        router.push(redirectTo);
+      }
+    } catch {
+      setError("Failed to sign in. Please try again.");
+    } finally {
       setLoading(false);
-    } else {
-      router.push("/dashboard");
     }
   };
 
   const handleDemoLogin = async () => {
     setError(null);
     setLoading(true);
-    await signIn("student@acadnix.edu", "demo123");
-    router.push("/dashboard");
+    try {
+      await signInDemo();
+      router.refresh();
+      router.push(redirectTo);
+    } catch {
+      setError("Demo sign-in failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
