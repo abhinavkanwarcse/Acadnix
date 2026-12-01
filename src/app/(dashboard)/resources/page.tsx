@@ -1,32 +1,25 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import {
   FolderOpen,
-  Plus,
   Search,
-  Filter,
   Bookmark,
   BookmarkCheck,
-  FileText,
   ExternalLink,
   Download,
   Trash2,
   Tag,
-  BookOpen,
   Upload,
   X,
-  Sparkles,
-  Link as LinkIcon,
-  CheckCircle2,
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
 import { StudyResource, ResourceCategory, Course } from "@/lib/supabase/types";
 import { cn } from "@/lib/utils";
 
 export default function StudyResourcesPage() {
-  const [resources, setResources] = useState<StudyResource[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [resources, setResources] = useState<StudyResource[]>(() => DataStore.getResources());
+  const [courses, setCourses] = useState<Course[]>(() => DataStore.getCourses());
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [courseFilter, setCourseFilter] = useState<string>("all");
@@ -35,6 +28,8 @@ export default function StudyResourcesPage() {
   // Modal
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -44,10 +39,6 @@ export default function StudyResourcesPage() {
     description: "",
     file_type: "application/pdf",
   });
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   const loadData = () => {
     setResources(DataStore.getResources());
@@ -72,6 +63,10 @@ export default function StudyResourcesPage() {
 
     // Simulate upload progress for realistic micro-interaction
     setUploadProgress(15);
+    const localFileUrl = selectedFile ? URL.createObjectURL(selectedFile) : null;
+    const fileSize = selectedFile ? selectedFile.size : 2400000;
+    const fileType = selectedFile ? selectedFile.type || "application/pdf" : formData.file_type;
+
     const interval = setInterval(() => {
       setUploadProgress((prev) => {
         if (prev === null) return 100;
@@ -84,13 +79,14 @@ export default function StudyResourcesPage() {
               course_id: formData.course_id || null,
               topic_id: null,
               external_link: formData.external_link || null,
-              file_url: formData.external_link ? null : "/docs/sample-study-material.pdf",
-              file_type: formData.external_link ? "link" : formData.file_type,
-              file_size_bytes: formData.external_link ? null : 2400000,
+              file_url: formData.external_link ? null : (localFileUrl || "/docs/sample-study-material.pdf"),
+              file_type: formData.external_link ? "link" : fileType,
+              file_size_bytes: formData.external_link ? null : fileSize,
               description: formData.description || null,
             });
             setUploadProgress(null);
             setUploadModalOpen(false);
+            setSelectedFile(null);
             setFormData({
               title: "",
               category: "notes",
@@ -299,10 +295,31 @@ export default function StudyResourcesPage() {
                       >
                         <ExternalLink className="w-3 h-3" /> Visit
                       </a>
+                    ) : res.file_url && !res.file_url.startsWith("/docs/") ? (
+                      <a
+                        href={res.file_url}
+                        download={res.title}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 font-semibold text-[11px] flex items-center gap-1 hover:bg-indigo-100"
+                      >
+                        <Download className="w-3 h-3" /> Download
+                      </a>
                     ) : (
                       <button
-                        onClick={() => alert(`Simulated downloading: ${res.title}`)}
-                        className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 font-semibold text-[11px] flex items-center gap-1 hover:bg-indigo-100"
+                        onClick={() => {
+                          const content = `# ${res.title}\n\nCategory: ${badge.label}\nCourse: ${course ? `${course.code} — ${course.name}` : "General"}\n\n## Summary & Study Notes\n${res.description || "Curated Acadnix study material."}\n`;
+                          const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${res.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.md`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 font-semibold text-[11px] flex items-center gap-1 hover:bg-indigo-100 cursor-pointer"
                       >
                         <Download className="w-3 h-3" /> Download
                       </button>
@@ -415,13 +432,32 @@ export default function StudyResourcesPage() {
                   <label className="block text-xs font-semibold text-foreground mb-1">
                     Attach Document / File
                   </label>
-                  <div className="border border-dashed rounded-xl p-4 text-center bg-secondary/30 hover:bg-secondary/50 cursor-pointer transition-colors" style={{ borderColor: "var(--border)" }}>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    className="hidden"
+                    accept=".pdf,.doc,.docx,.txt,image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setSelectedFile(file);
+                        if (!formData.title) {
+                          setFormData((prev) => ({ ...prev, title: file.name.replace(/\.[^/.]+$/, "") }));
+                        }
+                      }
+                    }}
+                  />
+                  <div
+                    onClick={() => fileInputRef.current?.click()}
+                    className="border border-dashed rounded-xl p-4 text-center bg-secondary/30 hover:bg-secondary/50 cursor-pointer transition-colors"
+                    style={{ borderColor: "var(--border)" }}
+                  >
                     <Upload className="w-6 h-6 text-indigo-500 mx-auto mb-1" />
                     <span className="text-xs font-semibold text-foreground block">
-                      Choose PDF, DOCX, or Image
+                      {selectedFile ? selectedFile.name : "Choose PDF, DOCX, or Image"}
                     </span>
                     <span className="text-[10px] text-muted-foreground block mt-0.5">
-                      Max file size: 25MB (Private Storage)
+                      {selectedFile ? `${Math.round(selectedFile.size / 1024)} KB attached` : "Max file size: 25MB (Local & Cloud Storage)"}
                     </span>
                   </div>
                 </div>
