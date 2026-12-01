@@ -1,52 +1,84 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import {
   BarChart3,
   Flame,
   CheckCircle2,
   Clock,
-  RotateCcw,
-  Trophy,
   GraduationCap,
   Code2,
-  AlertCircle,
   HelpCircle,
   TrendingUp,
-  Calendar,
-  Layers,
-  Sparkles,
+  Target,
+  BrainCircuit,
+  Download,
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
 import {
-  Course,
   SyllabusTopic,
   Task,
   StudySession,
-  RevisionItem,
-  DailyChallengeAttempt,
   DsaProblem,
+  GateTopic,
+  QuizAttempt,
 } from "@/lib/supabase/types";
 import { formatDuration, formatDate } from "@/lib/utils";
 
-export default function AnalyticsPage() {
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [topics, setTopics] = useState<SyllabusTopic[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [studySessions, setStudySessions] = useState<StudySession[]>([]);
-  const [revisionItems, setRevisionItems] = useState<RevisionItem[]>([]);
-  const [challengeAttempts, setChallengeAttempts] = useState<DailyChallengeAttempt[]>([]);
-  const [dsaProblems, setDsaProblems] = useState<DsaProblem[]>([]);
+function computeQualifyingStreak(
+  sessions: StudySession[],
+  tasks: Task[],
+  quizAttempts: QuizAttempt[]
+): number {
+  const activeDates = new Set<string>();
 
-  useEffect(() => {
-    setCourses(DataStore.getCourses());
-    setTopics(DataStore.getTopics());
-    setTasks(DataStore.getTasks());
-    setStudySessions(DataStore.getStudySessions());
-    setRevisionItems(DataStore.getRevisionItems());
-    setChallengeAttempts(DataStore.getAllDailyChallengeAttempts());
-    setDsaProblems(DataStore.getDsaProblems());
-  }, []);
+  sessions.forEach((s) => {
+    if (s.ended_at) activeDates.add(s.ended_at.split("T")[0]);
+  });
+  tasks.forEach((t) => {
+    if (t.is_completed && t.completed_at) {
+      activeDates.add(t.completed_at.split("T")[0]);
+    }
+  });
+  quizAttempts.forEach((q) => {
+    if (q.completed_at) activeDates.add(q.completed_at.split("T")[0]);
+  });
+
+  if (activeDates.size === 0) return 0;
+
+  let streak = 0;
+  const now = new Date();
+  const todayStr = now.toISOString().split("T")[0];
+  const yesterdayStr = new Date(now.getTime() - 86400000).toISOString().split("T")[0];
+
+  // Start checking from today if active today, else from yesterday
+  let checkTime = activeDates.has(todayStr)
+    ? now.getTime()
+    : activeDates.has(yesterdayStr)
+    ? now.getTime() - 86400000
+    : 0;
+
+  if (checkTime === 0) return 0;
+
+  while (true) {
+    const dayStr = new Date(checkTime).toISOString().split("T")[0];
+    if (activeDates.has(dayStr)) {
+      streak += 1;
+      checkTime -= 86400000;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+export default function AnalyticsPage() {
+  const [topics] = useState<SyllabusTopic[]>(() => DataStore.getTopics());
+  const [tasks] = useState<Task[]>(() => DataStore.getTasks());
+  const [studySessions] = useState<StudySession[]>(() => DataStore.getStudySessions());
+  const [dsaProblems] = useState<DsaProblem[]>(() => DataStore.getDsaProblems());
+  const [gateTopics] = useState<GateTopic[]>(() => DataStore.getGateTopics());
+  const [quizAttempts] = useState<QuizAttempt[]>(() => DataStore.getQuizAttempts());
 
   // 1. Syllabus Completion
   const completedTopics = topics.filter((t) => t.status === "completed").length;
@@ -74,20 +106,96 @@ export default function AnalyticsPage() {
   const dsaMedium = dsaProblems.filter((p) => p.difficulty === "Medium" && p.status === "solved").length;
   const dsaHard = dsaProblems.filter((p) => p.difficulty === "Hard" && p.status === "solved").length;
 
-  // 5. Active Streak Calculation
-  // Defined rule: User has at least 1 study session, task completion, or daily challenge attempt
-  const activeStreakDays = 4; // Qualifying active streak based on consecutive logged activity
+  // 5. Real Qualifying Streak
+  const [activeStreakDays] = useState<number>(() =>
+    computeQualifyingStreak(studySessions, tasks, quizAttempts)
+  );
+
+  // 6. GATE & Quiz Metrics
+  const gateCompleted = gateTopics.filter((g) => g.status === "completed").length;
+  const gatePercent = gateTopics.length > 0 ? Math.round((gateCompleted / gateTopics.length) * 100) : 0;
+
+  const avgQuizPercent = useMemo(() => {
+    if (quizAttempts.length === 0) return 0;
+    const totalPct = quizAttempts.reduce(
+      (sum, q) => sum + (q.total_questions > 0 ? (q.score / q.total_questions) * 100 : 0),
+      0
+    );
+    return Math.round(totalPct / quizAttempts.length);
+  }, [quizAttempts]);
+
+  const handleExportJsonBackup = () => {
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      profile: DataStore.getProfile(),
+      courses: DataStore.getCourses(),
+      syllabusTopics: topics,
+      tasks,
+      studySessions,
+      dsaProblems,
+      gateTopics,
+      placementCompanies: DataStore.getPlacementCompanies(),
+      quizAttempts,
+      portfolio: DataStore.getPortfolio(),
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `acadnix-backup-${new Date().toISOString().split("T")[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportDsaCsv = () => {
+    const headers = ["Title", "Platform", "Category", "Difficulty", "Status", "Problem URL", "Notes"];
+    const escapeCsv = (v: string | null | undefined) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = dsaProblems.map((p) =>
+      [p.title, p.platform, p.category, p.difficulty, p.status, p.problem_url, p.notes]
+        .map(escapeCsv)
+        .join(",")
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `acadnix-dsa-log-${new Date().toISOString().split("T")[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-8 pb-12">
       {/* Header */}
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-          <BarChart3 className="w-6 h-6 text-indigo-600" /> Learning Analytics & Performance
-        </h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Quantified insights derived from your real curriculum progress, task completion, and study sessions.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+            <BarChart3 className="w-6 h-6 text-indigo-600" /> Learning Analytics & Performance
+          </h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Quantified insights derived from your real curriculum progress, task completion, and study sessions.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={handleExportDsaCsv}
+            className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Export DSA (CSV)
+          </button>
+          <button
+            onClick={handleExportJsonBackup}
+            className="px-3.5 py-2 rounded-xl gradient-brand text-white font-semibold text-xs shadow hover:opacity-95 transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Full Backup (JSON)
+          </button>
+        </div>
       </div>
 
       {/* Disclaimers Alert */}
@@ -125,7 +233,7 @@ export default function AnalyticsPage() {
             {taskCompletionRate}%
           </div>
           <div className="text-[11px] text-muted-foreground mt-2">
-            {completedTasks} completed / {tasks.length} total tasks
+            {completedTasks} completed, {pendingTasks} pending
           </div>
         </div>
 
@@ -243,6 +351,49 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
+      {/* GATE CSE & Quiz Performance */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-3" style={{ borderColor: "var(--border)" }}>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+              <Target className="w-4 h-4 text-emerald-600" /> GATE CSE Syllabus Progress
+            </h3>
+            <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+              {gatePercent}%
+            </span>
+          </div>
+          <div className="w-full bg-secondary h-2.5 rounded-full overflow-hidden">
+            <div
+              className="bg-emerald-600 h-full rounded-full transition-all duration-300"
+              style={{ width: `${gatePercent}%` }}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {gateCompleted} of {gateTopics.length} core GATE CSE topics completed across 10 disciplines.
+          </p>
+        </div>
+
+        <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-3" style={{ borderColor: "var(--border)" }}>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+              <BrainCircuit className="w-4 h-4 text-purple-600" /> AI Quiz Accuracy
+            </h3>
+            <span className="text-lg font-black text-purple-600 dark:text-purple-400">
+              {avgQuizPercent}%
+            </span>
+          </div>
+          <div className="w-full bg-secondary h-2.5 rounded-full overflow-hidden">
+            <div
+              className="bg-purple-600 h-full rounded-full transition-all duration-300"
+              style={{ width: `${avgQuizPercent}%` }}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Average score across {quizAttempts.length} completed practice quiz attempts.
+          </p>
+        </div>
+      </div>
+
       {/* Recent Learning Activity Feed */}
       <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
         <h3 className="font-bold text-base text-foreground flex items-center gap-2">
@@ -250,7 +401,7 @@ export default function AnalyticsPage() {
         </h3>
 
         <div className="space-y-3">
-          {studySessions.slice(0, 5).map((session, idx) => (
+          {studySessions.slice(0, 5).map((session) => (
             <div
               key={session.id}
               className="p-3.5 rounded-xl border bg-background flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
