@@ -118,8 +118,8 @@ Target difficulty level: ${difficulty.toUpperCase()}.
         difficulty,
       });
     }
-  } catch (error: any) {
-    console.error("Assistant API Error:", error);
+  } catch (error: unknown) {
+    console.error("Assistant API Error:", error instanceof Error ? error.message : error);
     return NextResponse.json(
       { error: "Internal Server Error in AI Assistant Handler" },
       { status: 500 }
@@ -133,7 +133,6 @@ function generateAcademicFallback(
   difficulty: string,
   mode: string
 ): string {
-  const q = query.toLowerCase();
 
   if (mode === "flashcards") {
     return `### 🃏 Generated Flashcards for ${query} (${difficulty} level)
