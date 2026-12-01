@@ -20,7 +20,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const savedTheme = localStorage.getItem("acadnix-theme") as Theme | null;
     if (savedTheme) {
-      setThemeState(savedTheme);
+      queueMicrotask(() => {
+        setThemeState(savedTheme);
+      });
     }
   }, []);
 
