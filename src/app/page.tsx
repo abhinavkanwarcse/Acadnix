@@ -350,13 +350,15 @@ export default function LandingPage() {
           </div>
 
           {/* Active Module Live Showcase Card */}
-          <div className="mt-6 p-6 sm:p-10 rounded-3xl bg-card border shadow-2xl relative overflow-hidden" style={{ borderColor: "var(--border)" }}>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="mt-6 p-6 sm:p-10 rounded-3xl bg-card/90 border shadow-2xl relative overflow-hidden" style={{ borderColor: "var(--border)" }}>
+            <div className={`absolute -top-24 -right-24 w-72 h-72 rounded-full bg-gradient-to-br ${currentTab.color} opacity-15 blur-3xl pointer-events-none transition-all duration-500`} />
+            <div className={`h-1.5 w-full absolute top-0 left-0 bg-gradient-to-r ${currentTab.color}`} />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative">
               
               {/* Left Column: Module Description & Key Capabilities */}
               <div className="lg:col-span-7 flex flex-col justify-center">
                 <div className="flex items-center gap-2.5 mb-3">
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                  <span className={`text-xs font-bold px-3 py-1 rounded-lg bg-gradient-to-r ${currentTab.color} text-white shadow-sm`}>
                     {currentTab.badge}
                   </span>
                   <span className="text-xs text-muted-foreground font-medium">
@@ -407,8 +409,8 @@ export default function LandingPage() {
               </div>
 
               {/* Right Column: Simulated Visual Interface */}
-              <div className="lg:col-span-5">
-                <div className="p-6 rounded-2xl bg-secondary/40 border backdrop-blur-md relative" style={{ borderColor: "var(--border)" }}>
+              <div className="lg:col-span-5" style={{ perspective: "900px" }}>
+                <div className="p-6 rounded-2xl bg-gradient-to-br from-secondary/70 via-card/80 to-secondary/50 border backdrop-blur-md relative shadow-xl hover:[transform:rotateY(-4deg)_rotateX(3deg)] transition-transform duration-300" style={{ borderColor: "var(--border)" }}>
                   
                   {/* Top Mock Window Header */}
                   <div className="flex items-center justify-between pb-4 border-b mb-5" style={{ borderColor: "var(--border)" }}>
@@ -480,34 +482,34 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             
             {/* 1. Courses & Syllabus */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-blue-500/10 via-card/85 to-indigo-500/10 backdrop-blur-md border border-blue-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <GraduationCap className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
                 Courses & Syllabus OS
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Break subjects into units and topics. Acadnix computes mathematical syllabus completion percentages so you always know where you stand before exams.
+                Break subjects into units and topics, predict your SGPA, and monitor 75% attendance recovery targets before exams.
               </p>
             </div>
 
             {/* 2. AI Study Assistant */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-indigo-500/10 via-card/85 to-purple-500/10 backdrop-blur-md border border-purple-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <Bot className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
                 Gemini 3.8 Flash AI Study Assistant
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Stuck on a tough concept? Ask Gemini directly. Generate bulleted revision notes, formula cheat sheets, and practical real-world code analogies.
+                Upload study notes, persist chat history, and generate formula cheat sheets, flashcards, and practical code analogies.
               </p>
             </div>
 
             {/* 3. Games Arena & Speed Quizzes */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-600 text-white flex items-center justify-center shadow-lg shadow-rose-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-rose-500/10 via-card/85 to-pink-500/10 backdrop-blur-md border border-rose-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-600 text-white flex items-center justify-center shadow-lg shadow-rose-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <Gamepad2 className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
@@ -519,8 +521,8 @@ export default function LandingPage() {
             </div>
 
             {/* 4. Daily Challenge & Leaderboard */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-lg shadow-amber-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-amber-500/10 via-card/85 to-orange-500/10 backdrop-blur-md border border-amber-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-lg shadow-amber-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <Trophy className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
@@ -532,8 +534,8 @@ export default function LandingPage() {
             </div>
 
             {/* 5. GATE Exam Tracker */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-emerald-500/10 via-card/85 to-teal-500/10 backdrop-blur-md border border-emerald-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <Target className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
@@ -545,15 +547,15 @@ export default function LandingPage() {
             </div>
 
             {/* 6. DSA & Placement Pipeline */}
-            <div className="p-7 rounded-3xl bg-card/70 backdrop-blur-md border glow-card group" style={{ borderColor: "var(--border)" }}>
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-cyan-500/20 mb-5 group-hover:scale-110 transition-transform">
+            <div className="p-7 rounded-3xl bg-gradient-to-br from-cyan-500/10 via-card/85 to-blue-500/10 backdrop-blur-md border border-cyan-500/25 glow-card group hover:-translate-y-1.5 transition-all duration-300">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-cyan-500/25 mb-5 group-hover:scale-110 group-hover:rotate-3 transition-transform">
                 <Code2 className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-foreground mb-2">
                 DSA & Placement Pipeline
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Log LeetCode problem patterns and manage company applications from Online Assessment to HR interview rounds, CTC notes, and offer negotiation.
+                Solve DSA in proctored fullscreen mode with live JS & C++20 code execution, sync LeetCode stats, and track placement offers.
               </p>
             </div>
 
@@ -621,11 +623,11 @@ export default function LandingPage() {
          ========================================================================= */}
       <section className="py-16 relative z-10">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="p-10 sm:p-14 rounded-3xl bg-card border shadow-2xl relative overflow-hidden" style={{ borderColor: "var(--border)" }}>
-            <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-64 h-64 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="p-10 sm:p-14 rounded-3xl bg-gradient-to-br from-indigo-500/15 via-card/90 to-fuchsia-500/15 border border-indigo-500/30 shadow-2xl relative overflow-hidden">
+            <div className="absolute top-0 right-0 -mr-16 -mt-16 w-72 h-72 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-72 h-72 bg-fuchsia-500/20 rounded-full blur-3xl pointer-events-none" />
 
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground max-w-2xl mx-auto">
+            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-cyan-400 bg-clip-text text-transparent max-w-2xl mx-auto">
               Ready to Upgrade Your Academic Life?
             </h2>
 
@@ -661,6 +663,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex flex-col items-center md:items-start gap-1">
             <div className="flex items-center gap-2">
+              <AcadnixLogo size="sm" />
               <span className="font-extrabold text-foreground text-sm tracking-tight">Acadnix</span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-secondary font-medium">Academic OS</span>
             </div>
