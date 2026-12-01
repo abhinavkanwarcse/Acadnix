@@ -65,13 +65,24 @@ export function sanitizeErrorMessage(rawMessage: string): string {
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]");
 }
 
+interface ApiErrorShape {
+  status?: number | string;
+  code?: number | string;
+  message?: string;
+  error?: {
+    code?: number | string;
+    status?: string;
+    message?: string;
+  };
+}
+
 /**
  * Inspects any error thrown by GoogleGenAI SDK or fetch to detect HTTP 429 / RESOURCE_EXHAUSTED.
  */
 export function isGeminiQuotaError(err: unknown): boolean {
   if (!err) return false;
 
-  const anyErr = err as any;
+  const anyErr = (typeof err === "object" && err !== null ? err : {}) as ApiErrorShape;
 
   // 1. Direct status or code checks
   if (anyErr.status === 429 || anyErr.status === "RESOURCE_EXHAUSTED") return true;
@@ -119,7 +130,7 @@ function isQuotaRegexMatch(text: string): boolean {
  */
 export function classifyGeminiError(err: unknown): GeminiClassification {
   const isQuota = isGeminiQuotaError(err);
-  const anyErr = err as any;
+  const anyErr = (typeof err === "object" && err !== null ? err : {}) as ApiErrorShape;
 
   const status =
     anyErr?.status ||
