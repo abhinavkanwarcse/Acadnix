@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { evaluateDailyChallengeAttempt } from "@/lib/quiz/daily-challenge-service";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
 const submitSchema = z.object({
   challenge_id: z.string().min(1),
@@ -24,11 +25,28 @@ export async function POST(req: NextRequest) {
 
     const { challenge_id, user_id, user_name, answers, time_taken_seconds } = parsed.data;
 
+    // Secure Identity Resolution: When Supabase Auth is active, use the server-verified session
+    let verifiedUserId = user_id;
+    let verifiedUserName = user_name;
+
+    if (isSupabaseConfigured()) {
+      try {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          verifiedUserId = user.id;
+          verifiedUserName = user.user_metadata?.full_name || verifiedUserName || "Scholar";
+        }
+      } catch (authErr) {
+        console.warn("Session verification fallback:", authErr);
+      }
+    }
+
     // Server-Side Verification: Calculate score and enforce 1-attempt rule on the server
     const result = await evaluateDailyChallengeAttempt({
       challenge_id,
-      user_id,
-      user_name,
+      user_id: verifiedUserId,
+      user_name: verifiedUserName,
       answers,
       time_taken_seconds,
     });
@@ -43,8 +61,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       challenge_id,
-      user_id,
-      user_name: user_name || "Scholar",
+      user_id: verifiedUserId,
+      user_name: verifiedUserName || "Scholar",
       score: result.score,
       correct_count: result.correct_count,
       total_questions: result.total_questions || 3,
@@ -52,10 +70,10 @@ export async function POST(req: NextRequest) {
       submitted_at: result.submitted_at,
       official_rules: "10 pts per correct answer, Max 30 pts. 1 official attempt per challenge day.",
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Challenge submit error:", error);
     return NextResponse.json(
-      { error: "Internal Server Error in Challenge Validator", message: error.message },
+      { error: "Internal Server Error in Challenge Validator", message: error instanceof Error ? error.message : "Unknown error" },
       { status: 500 }
     );
   }
