@@ -39,10 +39,10 @@ async function handleDailyCron(req: NextRequest) {
       is_new: Boolean(challenge.is_new),
       timestamp: new Date().toISOString(),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Cron daily challenge generation error:", error);
     return NextResponse.json(
-      { error: "Cron execution failed", message: error.message },
+      { error: "Cron execution failed", message: error instanceof Error ? error.message : "Unknown error" },
       { status: 500 }
     );
   }
