@@ -43,19 +43,22 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
+  const isDemoMode = request.cookies.get("acadnix_demo_mode")?.value === "true";
   const isAuthPage =
     pathname === "/login" ||
     pathname === "/register" ||
     pathname === "/forgot-password";
   const isPublicRoute =
     pathname === "/" ||
+    pathname === "/update-password" ||
+    pathname.startsWith("/auth/") ||
     pathname.startsWith("/p/") ||
     pathname.startsWith("/api/") ||
     pathname.startsWith("/_next") ||
     pathname.includes(".");
 
   // Route protection for unauthenticated users
-  if (!user && !isAuthPage && !isPublicRoute) {
+  if (!user && !isDemoMode && !isAuthPage && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("redirect", pathname);
@@ -63,7 +66,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Redirect authenticated users away from login/register to dashboard
-  if (user && isAuthPage) {
+  if ((user || isDemoMode) && isAuthPage) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
     return NextResponse.redirect(url);
