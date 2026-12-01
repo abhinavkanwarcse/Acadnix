@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import {
   Gamepad2,
@@ -8,23 +8,16 @@ import {
   BrainCircuit,
   Trophy,
   ArrowRight,
-  Flame,
   Clock,
-  Award,
-  Sparkles,
+  History,
 } from "lucide-react";
 import { DataStore } from "@/lib/data-store";
 import { GameAttempt } from "@/lib/supabase/types";
-import { formatDuration, formatDate } from "@/lib/utils";
+import { formatDate, cn } from "@/lib/utils";
 
 export default function GamesHubPage() {
-  const [fastestFingerAttempts, setFastestFingerAttempts] = useState<GameAttempt[]>([]);
-  const [quizChallengeAttempts, setQuizChallengeAttempts] = useState<GameAttempt[]>([]);
-
-  useEffect(() => {
-    setFastestFingerAttempts(DataStore.getGameAttempts("fastest_finger"));
-    setQuizChallengeAttempts(DataStore.getGameAttempts("quiz_challenge"));
-  }, []);
+  const [fastestFingerAttempts] = useState<GameAttempt[]>(() => DataStore.getGameAttempts("fastest_finger"));
+  const [quizChallengeAttempts] = useState<GameAttempt[]>(() => DataStore.getGameAttempts("quiz_challenge"));
 
   // Calculate Personal Records
   const bestFffScore = fastestFingerAttempts.reduce((max, a) => Math.max(max, a.score), 0);
@@ -34,6 +27,12 @@ export default function GamesHubPage() {
   );
 
   const bestQcScore = quizChallengeAttempts.reduce((max, a) => Math.max(max, a.score), 0);
+
+  const recentAttempts = useMemo(() => {
+    return [...fastestFingerAttempts, ...quizChallengeAttempts]
+      .sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime())
+      .slice(0, 8);
+  }, [fastestFingerAttempts, quizChallengeAttempts]);
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
@@ -172,6 +171,69 @@ export default function GamesHubPage() {
         >
           Go to Daily Challenge & Leaderboard
         </Link>
+      </div>
+
+      {/* Recent Game Arena History */}
+      <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-4" style={{ borderColor: "var(--border)" }}>
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+            <History className="w-4 h-4 text-indigo-600" /> Recent Game Arena History
+          </h3>
+          <span className="text-xs text-muted-foreground">
+            {fastestFingerAttempts.length + quizChallengeAttempts.length} total rounds played
+          </span>
+        </div>
+
+        {recentAttempts.length === 0 ? (
+          <div className="text-center py-8 text-xs text-muted-foreground">
+            No game sessions recorded yet. Launch Fastest Finger First or Quiz Challenge above to set your first personal best!
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {recentAttempts.map((attempt) => {
+              const isFff = attempt.game_type === "fastest_finger";
+              const totalQ = attempt.correct_count + attempt.incorrect_count;
+              return (
+                <div
+                  key={attempt.id}
+                  className="p-3.5 rounded-2xl border bg-background flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={cn(
+                        "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-white",
+                        isFff ? "bg-gradient-to-tr from-rose-500 to-orange-500" : "gradient-brand"
+                      )}
+                    >
+                      {isFff ? <Zap className="w-4 h-4" /> : <BrainCircuit className="w-4 h-4" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-foreground truncate">
+                        {isFff ? "Fastest Finger First" : `Quiz Challenge — ${attempt.subject}`}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground flex items-center gap-2 flex-wrap">
+                        <span>{attempt.correct_count}/{totalQ} correct</span>
+                        {attempt.response_speed_ms > 0 && (
+                          <span className="flex items-center gap-1">
+                            • <Clock className="w-3 h-3" /> {attempt.response_speed_ms} ms avg
+                          </span>
+                        )}
+                        <span>• {formatDate(attempt.completed_at)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                    <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                      {attempt.score} pts
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
