@@ -104,14 +104,25 @@ export function resolveModelAttemptPlan(choice?: string | null): VerifiedModelId
   return [...DEFAULT_MODEL_PRIORITY];
 }
 
+interface RouterErrorShape {
+  status?: number | string;
+  code?: number | string;
+  message?: string;
+  error?: {
+    code?: number | string;
+    status?: string;
+    message?: string;
+  };
+}
+
 /**
  * Checks if error is an authentication / credential failure.
  * Fast-fails without attempting remaining models.
  */
 export function isAuthError(err: unknown): boolean {
   if (!err) return false;
-  const anyErr = err as any;
-  const status = anyErr?.status || anyErr?.code || anyErr?.error?.code || anyErr?.error?.status;
+  const anyErr = (typeof err === "object" && err !== null ? err : {}) as RouterErrorShape;
+  const status = anyErr.status || anyErr.code || anyErr.error?.code || anyErr.error?.status;
   if (
     status === 401 ||
     status === 403 ||
@@ -120,7 +131,7 @@ export function isAuthError(err: unknown): boolean {
   ) {
     return true;
   }
-  const msg = anyErr?.message || String(err);
+  const msg = anyErr.message || String(err);
   return /(?:API_KEY_INVALID|API key not valid|unauthorized|permission denied|forbidden|bad api key)/i.test(
     msg
   );
@@ -131,8 +142,8 @@ export function isAuthError(err: unknown): boolean {
  */
 export function isClientRequestError(err: unknown): boolean {
   if (!err) return false;
-  const anyErr = err as any;
-  const status = anyErr?.status || anyErr?.code || anyErr?.error?.code;
+  const anyErr = (typeof err === "object" && err !== null ? err : {}) as RouterErrorShape;
+  const status = anyErr.status || anyErr.code || anyErr.error?.code;
   if (status === 400 || status === "INVALID_ARGUMENT") {
     if (isGeminiQuotaError(err)) return false;
     return true;
@@ -215,7 +226,8 @@ export async function executeWithFailover<T>(
         isFallback: false,
         notice,
       };
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errorObj = err instanceof Error ? err : new Error(String(err));
       // 1. Fast-fail on auth errors (do not retry other models with invalid API key)
       if (isAuthError(err)) {
         return {
@@ -227,7 +239,7 @@ export async function executeWithFailover<T>(
           failoverOccurred: false,
           quotaExhausted: false,
           isFallback: true,
-          fatalError: err,
+          fatalError: errorObj,
           notice: "Authentication failed. Please verify your GEMINI_API_KEY in .env.local.",
         };
       }
@@ -243,7 +255,7 @@ export async function executeWithFailover<T>(
           failoverOccurred: false,
           quotaExhausted: false,
           isFallback: true,
-          fatalError: err,
+          fatalError: errorObj,
           notice: "Invalid request parameters or input rejected by content policy.",
         };
       }
@@ -258,7 +270,7 @@ export async function executeWithFailover<T>(
         `[Failover] Model ${modelId} failed (${
           isQuota ? "429 Quota Exceeded" : "Transient/Server Error"
         }). Moving to next model.`,
-        sanitizeErrorMessage(err?.message || String(err))
+        sanitizeErrorMessage(errorObj.message)
       );
     }
   }
