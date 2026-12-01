@@ -1,18 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/auth-context";
 import {
   User,
   GraduationCap,
-  Building2,
-  BookOpen,
-  Calendar,
   Sparkles,
   Save,
   CheckCircle2,
   Trash2,
-  Shield,
   Key,
   Plus,
   X,
@@ -20,6 +17,7 @@ import {
 } from "lucide-react";
 
 export default function ProfilePage() {
+  const router = useRouter();
   const { profile, updateProfile, deleteAccount, isSupabaseLive } = useAuth();
 
   const [fullName, setFullName] = useState(profile?.full_name || "");
@@ -72,7 +70,7 @@ export default function ProfilePage() {
 
   const handleDeleteAccount = async () => {
     await deleteAccount();
-    window.location.href = "/login";
+    router.push("/login");
   };
 
   return (
