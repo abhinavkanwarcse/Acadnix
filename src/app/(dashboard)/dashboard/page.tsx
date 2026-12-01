@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   Sparkles,
@@ -14,12 +14,12 @@ import {
   Briefcase,
   ArrowRight,
   Clock,
-  CheckCircle2,
   AlertCircle,
-  Plus,
-  Play,
   BrainCircuit,
   Bot,
+  Check,
+  Play,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "@/context/auth-context";
 import { DataStore } from "@/lib/data-store";
@@ -28,61 +28,42 @@ import {
   SyllabusTopic,
   Task,
   RevisionItem,
-  DailyChallenge,
   DailyChallengeAttempt,
   DsaProblem,
   GateTopic,
   PlacementCompany,
 } from "@/lib/supabase/types";
-import { formatDuration, formatDate } from "@/lib/utils";
+import { formatDuration, formatDate, cn } from "@/lib/utils";
 
 export default function DashboardPage() {
   const { profile } = useAuth();
 
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [topics, setTopics] = useState<SyllabusTopic[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [revisionItems, setRevisionItems] = useState<RevisionItem[]>([]);
-  const [dailyChallenge, setDailyChallenge] = useState<DailyChallenge | null>(null);
-  const [dailyAttempt, setDailyAttempt] = useState<DailyChallengeAttempt | null>(null);
-  const [dsaProblems, setDsaProblems] = useState<DsaProblem[]>([]);
-  const [gateTopics, setGateTopics] = useState<GateTopic[]>([]);
-  const [placementCompanies, setPlacementCompanies] = useState<PlacementCompany[]>([]);
-  const [studySessionsCount, setStudySessionsCount] = useState<number>(0);
-  const [totalStudySeconds, setTotalStudySeconds] = useState<number>(0);
-
-  const [todayStr, setTodayStr] = useState<string>("");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setTodayStr(new Date().toISOString().split("T")[0]);
-    setMounted(true);
-    loadDashboardData();
-  }, []);
-
-  const loadDashboardData = () => {
-    const c = DataStore.getCourses();
-    const t = DataStore.getTopics();
-    const tk = DataStore.getTasks();
-    const r = DataStore.getRevisionItems();
+  const [courses] = useState<Course[]>(() => DataStore.getCourses());
+  const [topics] = useState<SyllabusTopic[]>(() => DataStore.getTopics());
+  const [tasks, setTasks] = useState<Task[]>(() => DataStore.getTasks());
+  const [revisionItems, setRevisionItems] = useState<RevisionItem[]>(() => DataStore.getRevisionItems());
+  const [dailyAttempt] = useState<DailyChallengeAttempt | null>(() => {
     const dc = DataStore.getDailyChallenge();
-    const dca = DataStore.getDailyChallengeAttempt(dc.id);
-    const dsa = DataStore.getDsaProblems();
-    const gate = DataStore.getGateTopics();
-    const pc = DataStore.getPlacementCompanies();
-    const ss = DataStore.getStudySessions();
+    return DataStore.getDailyChallengeAttempt(dc.id);
+  });
+  const [dsaProblems] = useState<DsaProblem[]>(() => DataStore.getDsaProblems());
+  const [gateTopics] = useState<GateTopic[]>(() => DataStore.getGateTopics());
+  const [placementCompanies] = useState<PlacementCompany[]>(() => DataStore.getPlacementCompanies());
+  const [studySessionsCount] = useState<number>(() => DataStore.getStudySessions().length);
+  const [totalStudySeconds] = useState<number>(() =>
+    DataStore.getStudySessions().reduce((sum, s) => sum + s.duration_seconds, 0)
+  );
 
-    setCourses(c);
-    setTopics(t);
-    setTasks(tk);
-    setRevisionItems(r);
-    setDailyChallenge(dc);
-    setDailyAttempt(dca);
-    setDsaProblems(dsa);
-    setGateTopics(gate);
-    setPlacementCompanies(pc);
-    setStudySessionsCount(ss.length);
-    setTotalStudySeconds(ss.reduce((sum, s) => sum + s.duration_seconds, 0));
+  const [todayStr] = useState<string>(() => new Date().toISOString().split("T")[0]);
+
+  const handleToggleTask = (id: string) => {
+    DataStore.toggleTask(id);
+    setTasks(DataStore.getTasks());
+  };
+
+  const handleMarkRevised = (id: string) => {
+    DataStore.markRevised(id);
+    setRevisionItems(DataStore.getRevisionItems());
   };
 
   // Calculations
@@ -95,6 +76,15 @@ export default function DashboardPage() {
   const dsaSolved = dsaProblems.filter((p) => p.status === "solved");
   const gateCompleted = gateTopics.filter((g) => g.status === "completed");
   const gateProgressPercent = gateTopics.length > 0 ? Math.round((gateCompleted.length / gateTopics.length) * 100) : 0;
+
+  // Daily Academic Targets Score
+  const dailyTargetTotal = 4;
+  let dailyTargetDone = 0;
+  if (dailyAttempt) dailyTargetDone += 1;
+  if (tasks.some((t) => t.is_completed)) dailyTargetDone += 1;
+  if (revisionDueToday.length === 0 || revisionItems.some((r) => r.last_reviewed_at?.startsWith(todayStr))) dailyTargetDone += 1;
+  if (studySessionsCount > 0) dailyTargetDone += 1;
+  const dailyTargetPercent = Math.round((dailyTargetDone / dailyTargetTotal) * 100);
 
   return (
     <div className="space-y-8 pb-12">
@@ -232,6 +222,163 @@ export default function DashboardPage() {
         </Link>
       </div>
 
+      {/* Today's Academic Targets & Schedule Interactive Hub */}
+      <div className="p-6 rounded-3xl bg-card border shadow-sm space-y-5" style={{ borderColor: "var(--border)" }}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Zap className="w-5 h-5 text-amber-500 fill-amber-500" />
+              <h3 className="font-bold text-base text-foreground">
+                Today&apos;s Academic Targets &amp; Focus Plan
+              </h3>
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-secondary text-foreground">
+                {dailyTargetDone}/{dailyTargetTotal} achieved
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Consistent daily momentum across quizzes, task completion, and spaced recall.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="w-32 hidden sm:block">
+              <div className="flex justify-between text-[11px] font-semibold text-muted-foreground mb-1">
+                <span>Daily Score</span>
+                <span>{dailyTargetPercent}%</span>
+              </div>
+              <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+                <div
+                  className="bg-amber-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${dailyTargetPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <Link
+              href="/planner"
+              className="px-3.5 py-1.5 rounded-xl gradient-brand text-white text-xs font-semibold shadow hover:opacity-95 flex items-center gap-1.5"
+            >
+              <Play className="w-3.5 h-3.5" /> Start Focus Session
+            </Link>
+          </div>
+        </div>
+
+        {/* 4 Daily Target Action Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* Target 1: Daily Challenge */}
+          <div className="p-3.5 rounded-2xl bg-secondary/30 border border-border/70 flex flex-col justify-between space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-500" />
+                <span className="text-xs font-bold text-foreground">Daily Challenge</span>
+              </div>
+              {dailyAttempt ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  {dailyAttempt.score} Pts Done
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                  +30 XP Available
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {dailyAttempt
+                ? "Completed today! Great consistency streak."
+                : "3 quick daily academic questions waiting."}
+            </p>
+            <Link
+              href="/daily-challenge"
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 self-start"
+            >
+              {dailyAttempt ? "Review Solutions" : "Attempt Challenge"} <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+
+          {/* Target 2: Spaced Repetition Due */}
+          <div className="p-3.5 rounded-2xl bg-secondary/30 border border-border/70 flex flex-col justify-between space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-purple-600" />
+                <span className="text-xs font-bold text-foreground">Spaced Recall</span>
+              </div>
+              <span className={cn(
+                "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                revisionDueToday.length > 0
+                  ? "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+              )}>
+                {revisionDueToday.length > 0 ? `${revisionDueToday.length} Due Today` : "Up to Date"}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground line-clamp-1">
+              {revisionDueToday.length > 0
+                ? `${revisionDueToday[0].title}`
+                : "All review schedules are satisfied."}
+            </p>
+            {revisionDueToday.length > 0 ? (
+              <button
+                onClick={() => handleMarkRevised(revisionDueToday[0].id)}
+                className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1 self-start cursor-pointer"
+              >
+                Mark Revised (+Next Step) <ArrowRight className="w-3 h-3" />
+              </button>
+            ) : (
+              <Link
+                href="/planner"
+                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 self-start"
+              >
+                View Schedule <ArrowRight className="w-3 h-3" />
+              </Link>
+            )}
+          </div>
+
+          {/* Target 3: DSA Problem Practice */}
+          <div className="p-3.5 rounded-2xl bg-secondary/30 border border-border/70 flex flex-col justify-between space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-cyan-600" />
+                <span className="text-xs font-bold text-foreground">DSA Practice</span>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                {dsaSolved.length} Solved
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Master core patterns: Graphs, DP, Trees & Binary Search.
+            </p>
+            <Link
+              href="/dsa"
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 self-start"
+            >
+              Open Problem Sheet <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+
+          {/* Target 4: Study Focus Session */}
+          <div className="p-3.5 rounded-2xl bg-secondary/30 border border-border/70 flex flex-col justify-between space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-rose-500" />
+                <span className="text-xs font-bold text-foreground">Focus Session</span>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                {formatDuration(totalStudySeconds)}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Deep work block with synthesized audio chime notifications.
+            </p>
+            <Link
+              href="/planner"
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 self-start"
+            >
+              Launch Pomodoro <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+        </div>
+      </div>
+
       {/* Main Grid: Active Courses & Tasks Due */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Course-wise Completion */}
@@ -314,16 +461,25 @@ export default function DashboardPage() {
               {incompleteTasks.slice(0, 4).map((task) => (
                 <div
                   key={task.id}
-                  className="p-3 rounded-xl border bg-background text-xs space-y-1 hover:border-foreground/20 transition-colors"
+                  className="p-3 rounded-xl border bg-background text-xs space-y-1 hover:border-foreground/20 transition-colors flex items-center justify-between gap-2"
                   style={{ borderColor: "var(--border)" }}
                 >
-                  <div className="font-semibold text-foreground line-clamp-1">
-                    {task.title}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="font-semibold text-foreground line-clamp-1">
+                      {task.title}
+                    </div>
+                    <div className="flex items-center justify-between text-muted-foreground text-[11px]">
+                      <span>{task.course_name || "General"}</span>
+                      <span>{formatDate(task.due_date)}</span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-muted-foreground text-[11px]">
-                    <span>{task.course_name || "General"}</span>
-                    <span>{formatDate(task.due_date)}</span>
-                  </div>
+                  <button
+                    onClick={() => handleToggleTask(task.id)}
+                    className="w-5 h-5 rounded-md border border-muted-foreground/30 hover:border-emerald-500 hover:bg-emerald-500/10 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    title="Mark task completed"
+                  >
+                    <Check className="w-3 h-3 text-muted-foreground hover:text-emerald-600" />
+                  </button>
                 </div>
               ))}
               {incompleteTasks.length === 0 && (
